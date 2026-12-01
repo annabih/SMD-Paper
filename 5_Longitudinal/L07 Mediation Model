@@ -1,14 +1,17 @@
 *******************************************************************************************************************************************************************************************
 *** Title: L07 Mediation model (Figure 1) with longitudinal two-year pairs t-1 -> t
-*** Same model as the cross-sectional script "Mediation Model", but confounders are measured in t-1 (before the current status):
+*** Same model as the cross-sectional script 3.1, but confounders are measured in t-1 (before the current status):
 ***   Treatment W (t)    : smd_grp (1 = IWP Employees, 0 = AROP w/o IWP)
 ***   Outcome Y (t)      : smd (SMSD rebuilt from 13 items)
 ***   Confounders X      : socio-demographics in t (year, age, sex, household type, education, region, urbanisation)
 ***                        prior history in t-1: group / poverty status in t-1 (state) and economic status in t-1 (act_status,
 ***                        incl. unemployed); health in t-1 (general health, limitation, chronic illness)
-***   Mediators M (t)    : M1 income position (inc_rel) | M2 share of social transfers in disposable income, (HY020 - HY022) / HY020
+***   Mediators M (t)    : M1 income position (inc_rel) | M2 housing cost burden: annual housing costs (12 * HH070) net of
+***                        housing allowances (HY070G) in % of disposable income net of housing allowances (as in 3.1)
 ***                        | M4 other persons (18-64) in the household working >= 7 months (0 / 1 / 2+)
 ***                        | M3 tenure (HH021, if in the longitudinal UDB), capital income (HY090G > 0), rental income (HY040G > 0): robustness
+***                        The share of social transfers is no longer a mediator (at a given income level it mirrors employment
+***                        itself, no overlap between the groups); it is shown descriptively in Part B only.
 *** Pairs: each release contributes its last year pair (t-1 = release - 1, t = release), weight RB062 (as L04 / L06). A person
 ***   observed in four years therefore contributes up to three pairs (y1 -> y2, y2 -> y3, y3 -> y4) from three releases.
 ***   Standard errors are clustered by person (pid), because the same person appears in several pairs.
@@ -16,9 +19,14 @@
 ***   the state in t-1 (state_lag) refers to the reference year t-2 and is therefore strictly before the treatment;
 ***   health in t-1 is measured at the interview in t-1, i.e. during the reference year of the group in t (as noted in L06).
 *** Method: KHB decomposition (Karlson, Holm & Breen 2012): total gap c = sum_j a_j * b_j (indirect via M) + c' (direct)
-***   Part E: table per block (point estimates, by hand); Part F: official khb command with standard errors (delta method)
-***   HEALTH_ROLE "M": health in t-1 stays in X and health in t becomes mediator block M5 (change of health as mechanism)
-*** Input: SILC_Long_Prepared.dta (L02) | Output: L07_Mediation_log.txt, L07_Mediation.xlsx (sheets paths, ladder, khb)
+***   Part E: table per block (point estimates, by hand), incl. the variants main_hM and main_tX; Part F: official khb command
+***   with standard errors (delta method); Part H: W x M interaction tests; Part I: overlap (positivity)
+***   Variants: main_hM = health in t-1 stays in X and health in t is added as mediator block M5 (change of health as
+***             mechanism); main_tX = tenure in X instead of part of the asset block (b-path of M2 net of tenure)
+***   Interpretation: health in t and the mediators in t are measured after the treatment and can be affected by it, so the
+***   direct and indirect effects are interventional (distributional) rather than natural effects (Rudolph et al. 2019, AJE);
+***   they are read as a decomposition of the gap, not as causal effects.
+*** Input: SILC_Long_Prepared.dta (L02) | Output: L07_Mediation_log.txt, L07_Mediation.xlsx (sheets paths, ladder, khb, interact)
 *** Requires: khb (installed automatically from SSC if missing)
 *******************************************************************************************************************************************************************************************
 
@@ -33,7 +41,6 @@ log using "`path'/L07_Mediation_log.txt", text replace
 use "`path'/SILC_Long_Prepared.dta", clear
 
 * Settings
-global HEALTH_ROLE "X"
 capture which khb
 if _rc != 0 ssc install khb
 
@@ -41,7 +48,7 @@ if _rc != 0 ssc install khb
 *** PART A: Setup - lags t-1, mediators in t, two-year pairs, sample
 *******************************************************************************************************************************************************************************************
 
-foreach v in HY020 HY022 HY090G HY040G HH021 {
+foreach v in HY020 HY022 HY090G HY040G HH021 HH070 HY070G {
     capture confirm variable `v'
     if _rc != 0 {
         di as error "`v' not in the longitudinal dataset - created as missing"
@@ -87,12 +94,25 @@ label values health_bad_lag healthlbl
 label values limit_lag limitlbl
 label values chronic_lag chroniclbl
 
-* M2: share of social transfers in disposable household income (%), in t
+* Descriptive only (Part B): share of social transfers in disposable household income (%), in t
 capture drop tr_share
 gen double tr_share = 100 * (HY020 - HY022) / HY020 if !missing(HY020, HY022) & HY020 > 0
 replace tr_share = 0 if tr_share < 0 & !missing(tr_share)
 replace tr_share = 100 if tr_share > 100 & !missing(tr_share)
 label variable tr_share "Share of social transfers in disposable income (%)"
+
+* M2: housing cost burden in t (Eurostat definition, as in 3.1): annual housing costs net of housing allowances in % of
+* disposable household income net of housing allowances, capped at 0 and 100
+capture drop hc_share hc_over hc_avail
+gen double hc_share = 100 * (12 * HH070 - cond(missing(HY070G), 0, HY070G)) / (HY020 - cond(missing(HY070G), 0, HY070G)) if !missing(HH070, HY020) & HY020 - cond(missing(HY070G), 0, HY070G) > 0
+replace hc_share = 0 if hc_share < 0 & !missing(hc_share)
+replace hc_share = 100 if hc_share > 100 & !missing(hc_share)
+gen byte hc_over = (hc_share > 40) if !missing(hc_share)
+label variable hc_share "Housing cost burden (% of disposable income, net of housing allowances)"
+label variable hc_over "Housing cost overburden (> 40 %)"
+gen byte hc_avail = !missing(hc_share)
+di _n as result "--- Check: housing cost burden available per release and year (HH070 must be in the longitudinal H files) ---"
+tab release hc_avail if inlist(smd_grp, 0, 1) & year == release, row
 
 * M3: tenure, capital income, rental income, in t
 capture drop tenure cap_inc rent_inc
@@ -125,22 +145,19 @@ global XSOC "i.year i.age_grp i.sex i.hh_type i.educ3 i.region i.urban"
 global XPRIOR "i.state_lag i.act_status_lag"
 global XHEALTH "i.health_bad_lag i.limit_lag i.chronic_lag"
 global M1 "c.inc_rel"
-global M2 "c.tr_share"
+global M2 "c.hc_share"
 global M3 "i.tenure i.cap_inc i.rent_inc"
 global M4 "i.x_OTHW"
 global XFV "$XSOC $XPRIOR $XHEALTH"
-global M5 ""
+global XFV_MAIN "$XFV"
+* M5: health in t, only used in the variant main_hM (health in t-1 stays in X)
+global M5 "i.health_bad i.limit i.chronic"
 global BLOCKS_MAIN "1 2 4"
 global BLOCKS_ROB "1 2 3 4"
-if "$HEALTH_ROLE" == "M" {
-    global M5 "i.health_bad i.limit i.chronic"
-    global BLOCKS_MAIN "$BLOCKS_MAIN 5"
-    global BLOCKS_ROB "$BLOCKS_ROB 5"
-}
 
 * Sample
 capture drop s_med s_med0
-gen byte s_med = (inlist(smd_grp, 0, 1) & !missing(smd, inc_rel, tr_share, x_OTHW))
+gen byte s_med = (inlist(smd_grp, 0, 1) & !missing(smd, inc_rel, hc_share, x_OTHW))
 di _n as result "--- Sample: pairs by year t and group in t ---"
 tab year smd_grp if s_med == 1
 di _n as result "--- Pairs per person ---"
@@ -198,7 +215,9 @@ tab smd_grp if s_med == 1
 tempfile f_paths f_lad f_dec
 postfile med_paths str6 block str40 mediator str80 label double(a a_se b b_se ab) using `f_paths', replace
 postfile med_lad str8 model str45 label double(s_nep s_iwp pp pp_se rel rel_se n) using `f_lad', replace
-postfile med_dec str6 run str12 component double(logit share pp rel) using `f_dec', replace
+postfile med_dec str8 run str12 component double(logit share pp rel) using `f_dec', replace
+tempfile f_int
+postfile med_int str8 run str24 test double(F df1 df2 p) using `f_int', replace
 
 *******************************************************************************************************************************************************************************************
 *** PART B: Prior history and mediators by group in t (weighted)
@@ -212,7 +231,9 @@ di _n as result "--- Health in t-1 by group in t (row %) ---"
 tab smd_grp limit_lag if s_med == 1 [aw=RB062], row nofreq
 tab smd_grp health_bad_lag if s_med == 1 [aw=RB062], row nofreq
 di _n as result "--- Mediators in t by group in t ---"
-table smd_grp if s_med == 1 [aw=RB062], statistic(mean inc_rel tr_share cap_inc rent_inc) nformat(%9.3f mean)
+table smd_grp if s_med == 1 [aw=RB062], statistic(mean inc_rel hc_share hc_over cap_inc rent_inc) nformat(%9.3f mean)
+di _n as result "--- Descriptive only (not a mediator): share of social transfers in disposable income, in t ---"
+table smd_grp if s_med == 1 [aw=RB062], statistic(mean tr_share) nformat(%9.2f mean)
 tab smd_grp tenure if s_med == 1 [aw=RB062], row nofreq
 tab smd_grp x_OTHW if s_med == 1 [aw=RB062], row nofreq
 
@@ -220,10 +241,10 @@ tab smd_grp x_OTHW if s_med == 1 [aw=RB062], row nofreq
 *** PART C: Paths a (W -> M, OLS, adjusted for X) and b (M -> Y, full logit with all mediators); a * b = contribution (logit)
 *******************************************************************************************************************************************************************************************
 
-quietly svy, subpop(s_med): logit smd i.smd_grp $XFV $ALLM
+quietly svy, subpop(s_med): logit smd i.smd_grp $XFV $MD1 $MD2 $MD3 $MD4
 estimates store med_full
-di _n as result "--- Paths a and b ---"
-forvalues k = 1/5 {
+di _n as result "--- Paths a and b (full model with M1-M4) ---"
+forvalues k = 1/4 {
     foreach z of global MD`k' {
         quietly estimates restore med_full
         local b = _b[`z']
@@ -261,15 +282,17 @@ med_row "Lsoc" "+ socio-demographics in t" "$XSOC"
 med_row "Lprior" "+ prior history in t-1" "$XSOC $XPRIOR"
 med_row "X" "+ health in t-1 (= X, total gap)" "$XFV"
 med_row "M1" "X + M1 current income" "$XFV $MD1"
-med_row "M2" "X + M2 income structure" "$XFV $MD2"
+med_row "M2" "X + M2 housing cost burden" "$XFV $MD2"
+med_row "M12" "X + M1 + M2 (income after housing costs)" "$XFV $MD1 $MD2"
 med_row "M3" "X + M3 asset proxies" "$XFV $MD3"
 med_row "M4" "X + M4 household" "$XFV $MD4"
 med_row "M124" "X + M1, M2, M4 (main)" "$XFV $MD1 $MD2 $MD4"
 med_row "M1234" "X + M1-M4 (robustness)" "$XFV $MD1 $MD2 $MD3 $MD4"
-if "$HEALTH_ROLE" == "M" {
-    med_row "M5" "X + M5 health in t" "$XFV $MD5"
-    med_row "M1245" "X + M1, M2, M4, M5" "$XFV $MD1 $MD2 $MD4 $MD5"
-}
+* variants: health in t as additional mediator, tenure as confounder
+med_row "M5" "X + M5 health in t" "$XFV $MD5"
+med_row "main_hM" "X + M1, M2, M4, M5 (variant hM)" "$XFV $MD1 $MD2 $MD4 $MD5"
+med_row "Xten" "X + tenure (total gap, variant tX)" "$XFV i.tenure"
+med_row "main_tX" "X + tenure + M1, M2, M4 (variant tX)" "$XFV i.tenure $MD1 $MD2 $MD4"
 
 *******************************************************************************************************************************************************************************************
 *** PART E: KHB decomposition per block (point estimates) - main (M1, M2, M4) and robustness (+ M3)
@@ -363,6 +386,11 @@ end
 
 med_table "main" "$BLOCKS_MAIN"
 med_table "rob_M3" "$BLOCKS_ROB"
+* variants: health in t as mediator (health in t-1 stays in X); tenure in X
+med_table "main_hM" "$BLOCKS_MAIN 5"
+global XFV "$XFV_MAIN i.tenure"
+med_table "main_tX" "$BLOCKS_MAIN"
+global XFV "$XFV_MAIN"
 
 *******************************************************************************************************************************************************************************************
 *** PART F: Standard errors with the official khb command (delta method): total c (Reduced), direct c' (Full), indirect (Diff),
@@ -381,14 +409,63 @@ foreach run in MAIN ROB {
     di _n as result "=== khb `run' (blocks ${BLOCKS_`run'}): probability scale (APE) ==="
     capture noisily khb logit smd smd_grp || $MM if s_med == 1 [pw=RB062], concomitant($XD) vce(cluster pid) ape
 }
+* variants
+global MM "$MD1 $MD2 $MD4"
+med_expand i.tenure, prefix(_xt_)
+global XD_TEN "$XD `r(list)'"
+di _n as result "=== khb variant main_hM (health in t as mediator): logit scale, contribution of each mediator ==="
+capture noisily khb logit smd smd_grp || $MM $MD5 if s_med == 1 [pw=RB062], concomitant($XD) vce(cluster pid) summary disentangle
+di _n as result "=== khb variant main_tX (tenure in X): logit scale, contribution of each mediator ==="
+capture noisily khb logit smd smd_grp || $MM if s_med == 1 [pw=RB062], concomitant($XD_TEN) vce(cluster pid) summary disentangle
 
 *******************************************************************************************************************************************************************************************
-*** PART G: Export
+*** PART H: Interaction between W and the mediators (KHB assumes none): adjusted Wald tests of the W x M terms in the full logit
+*******************************************************************************************************************************************************************************************
+
+foreach run in MAIN ROB {
+    local mm ""
+    foreach k of global BLOCKS_`run' {
+        local mm "`mm' ${MD`k'}"
+    }
+    quietly svy, subpop(s_med): logit smd i.smd_grp $XFV `mm' i.smd_grp#c.(`mm')
+    di _n as result "--- W x M interaction, `run': all interaction terms jointly ---"
+    testparm i.smd_grp#c.(`mm')
+    post med_int ("`run'") ("all mediators (joint)") (r(F)) (r(df)) (r(df_r)) (r(p))
+    foreach k of global BLOCKS_`run' {
+        di as result "--- W x M`k' ---"
+        testparm i.smd_grp#c.(${MD`k'})
+        post med_int ("`run'") ("M`k'") (r(F)) (r(df)) (r(df_r)) (r(p))
+    }
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART I: Overlap (positivity): mediators by group and propensity of being an IWP Employee given X
+*******************************************************************************************************************************************************************************************
+
+di _n as result "--- Mediators in t by group: weighted percentiles ---"
+tabstat inc_rel hc_share [aw=RB062] if s_med == 1, by(smd_grp) statistics(p1 p5 p25 p50 p75 p95 p99) columns(statistics) format(%7.1f)
+di _n as result "--- Propensity of being an IWP Employee given X (incl. prior history and health in t-1) ---"
+capture drop ps_iwp
+quietly logit smd_grp $XFV [pw=RB062] if s_med == 1
+predict double ps_iwp if s_med == 1, pr
+tabstat ps_iwp if s_med == 1, by(smd_grp) statistics(min p1 p5 p50 p95 p99 max) columns(statistics) format(%6.3f)
+quietly summarize ps_iwp if s_med == 1 & smd_grp == 1
+local lo1 = r(min)
+local hi1 = r(max)
+quietly summarize ps_iwp if s_med == 1 & smd_grp == 0
+local lo = max(`lo1', r(min))
+local hi = min(`hi1', r(max))
+quietly count if s_med == 1 & (ps_iwp < `lo' | ps_iwp > `hi')
+di as text "Observations outside the common support [" %5.3f `lo' ", " %5.3f `hi' "]: " r(N)
+
+*******************************************************************************************************************************************************************************************
+*** PART J: Export
 *******************************************************************************************************************************************************************************************
 
 postclose med_paths
 postclose med_lad
 postclose med_dec
+postclose med_int
 
 use `f_paths', clear
 format a a_se b b_se ab %9.4f
@@ -407,6 +484,12 @@ format share rel %6.1f
 format pp %6.2f
 list, noobs abbreviate(10) separator(0)
 export excel using "`path'/L07_Mediation.xlsx", sheet("khb", replace) firstrow(variables)
+
+use `f_int', clear
+format F %8.3f
+format p %6.4f
+list, noobs abbreviate(10) separator(0)
+export excel using "`path'/L07_Mediation.xlsx", sheet("interact", replace) firstrow(variables)
 
 di as result "=== FERTIG ==="
 log close

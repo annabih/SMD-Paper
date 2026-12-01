@@ -1,7 +1,7 @@
 *******************************************************************************************************************************************************************************************
 *** Title: Prepare EU-SILC longitudinal analysis files (same definitions as the cross-sectional scripts)
 *** Input:  SILC_Long_All_Releases.dta (L01)
-***         SILC_All_Years_Adjusted.dta (cross-sectional script 03) -> official-style poverty threshold by year
+***         SILC_All_Years_Adjusted.dta (cross-sectional script 1.3) -> official-style poverty threshold by year
 *** Output: SILC_Long_Prepared.dta  (all releases, one row per release x person x year)
 ***         SILC_Long_Panel.dta     (person-year panel: each person-year from the latest release containing it)
 *** Definitions (as cross-sectional, adapted to what the longitudinal UDB provides):
@@ -35,7 +35,7 @@ set more off
 * Stop with a clear message if the cross-sectional file is not available (e.g. iCloud file not downloaded)
 capture confirm file "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_All_Years_Adjusted.dta"
 if _rc != 0 {
-    di as error "SILC_All_Years_Adjusted.dta not found: run the cross-sectional script 'HH incomes, poverty thresholds, poverty labels' first,"
+    di as error "SILC_All_Years_Adjusted.dta not found: run the cross-sectional script '1.3_Incomes, Poverty Thresholds and Groups' first,"
     di as error "or download the file from iCloud (Finder: right click -> Download Now)"
     exit 601
 }
@@ -205,7 +205,7 @@ replace chronic = 9 if missing(chronic)
 label define chroniclbl 0 "No chronic condition" 1 "Chronic condition" 9 "Missing"
 label values chronic chroniclbl
 
-* Current economic status, harmonised (as in the cross-sectional "Prepair EU-Silc Files")
+* Current economic status, harmonised (as in the cross-sectional "1.2_Prepare EU-SILC Files")
 gen ecs_old = PL031
 replace ecs_old = PL032 if missing(ecs_old) & year <= 2020
 gen ecs_new = PL032

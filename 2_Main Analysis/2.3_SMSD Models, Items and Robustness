@@ -16,13 +16,13 @@
 *** Interpretation: group differences are adjusted associations (observational data, selected low-income groups),
 ***   not causal effects of employment -> paper text: "adjusted (group) difference", not "employment effect"
 ***   ("effect" in program/sheet names below is kept only for compatibility with the export and LaTeX tables)
-*** Groups: smd_grp (script 03): 1 = IWP Employees, 0 = AROP w/o IWP; both 18-64, post-transfer, without old-age benefit recipients
-*** Outcome: smd = SMSD rebuilt from the 13 items for all years (Prepair script); RX060 as provided (smd_rx060) only as robustness (Part I)
+*** Groups: smd_grp (script 1.3): 1 = IWP Employees, 0 = AROP w/o IWP; both 18-64, post-transfer, without old-age benefit recipients
+*** Outcome: smd = SMSD rebuilt from the 13 items for all years (script 1.2); RX060 as provided (smd_rx060) only as robustness (Part I)
 *** Survey design: svyset hh_cl [pw=dwt] (household cluster, idhh unique within year)
 ***   Simplification: no strata/PSU for Austria in the UDB (DB050 only for CH); households observed in several years
 ***   (rotational panel) cannot be linked across cross-sectional UDB files -> treated as separate clusters (limitation in the paper)
 *** Effects reported as OR and as average predicted shares (margins) with pp difference and relative change in %
-*** Input: SILC_All_Years_Adjusted.dta (script 03)
+*** Input: SILC_All_Years_Adjusted.dta (script 1.3)
 *** Output: 05_Deprivation_log.txt, 05_Deprivation_Results.xlsx (one sheet per part)
 *** Requires: Stata 17 or newer
 *******************************************************************************************************************************************************************************************
@@ -41,7 +41,7 @@ use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/
 *******************************************************************************************************************************************************************************************
 
 ********************************************************************************
-* Destring item variables (imported as strings in script 01)
+* Destring item variables (imported as strings in script 1.1)
 ********************************************************************************
 
 foreach var in HS011 HS021 HS031 HS040 HS050 HS060 HH050 HS110 HD080 PD020 PD030 PD050 PD060 PD070 PD080 {
@@ -120,7 +120,7 @@ label variable dep_count "Number of SMSD items lacking (0-13, complete cases)"
 * Samples
 ********************************************************************************
 
-* Main sample: SMD comparison groups (script 03)
+* Main sample: SMD comparison groups (script 1.3)
 capture drop s_main
 gen byte s_main = (!missing(smd_grp) & inrange(year, 2018, 2024))
 
@@ -553,7 +553,7 @@ margins sector, subpop(s_emp) vce(unconditional)
 ***   R2 without students in AROP w/o IWP (act_status == 3 dropped from the comparison group)
 ***   R3 AROP w/o IWP restricted to the unemployed (act_status == 2): strictest comparison, both groups attached to the labour market
 *** SMD: M1, M5 (income position), M11, M12; 13 items: M1 and M12 (Holm/Bonferroni in the export)
-*** act_status harmonised from PL031 (until 2020) and PL032 (from 2021), see "Prepair EU-Silc Files"
+*** act_status harmonised from PL031 (until 2020) and PL032 (from 2021), see "1.2_Prepare EU-SILC Files"
 *******************************************************************************************************************************************************************************************
 
 di _n(2) as result "=================== PART I: Robustness - composition of AROP w/o IWP ==================="
@@ -718,7 +718,7 @@ svy, subpop(s_main): logit smd i.smd_grp `c13', or
 *** J7: PB040 instead of RB050 as weight (same sample, survey design re-set afterwards)
 capture confirm variable dwt_p
 if _rc != 0 {
-    di as error "dwt_p not in the dataset - re-run the Prepair script"
+    di as error "dwt_p not in the dataset - re-run script 1.2"
     gen double dwt_p = .
 }
 di _n as result "--- J7: SMD comparison sample without PB040 (dropped in J7) ---"

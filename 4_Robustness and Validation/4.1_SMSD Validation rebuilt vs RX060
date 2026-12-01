@@ -29,7 +29,7 @@ keep if inrange(year, 2018, 2024)
 
 
 *******************************************************************************************************************************************************************************************
-*** PART A: 13 items and rebuilt indicators (same coding as "Deprivation Items, Households and Robustness")
+*** PART A: 13 items and rebuilt indicators (same coding as "2.3_SMSD Models, Items and Robustness")
 *******************************************************************************************************************************************************************************************
 
 foreach var in HS011 HS021 HS031 HS040 HS050 HS060 HH050 HS110 HD080 PD020 PD030 PD050 PD060 PD070 PD080 {
@@ -76,9 +76,9 @@ gen byte smsd13l = (dep_n >= 7) if dep_valid >= 10
 label variable smsd13l "SMSD rebuilt: >= 7 lacking, >= 10 items valid"
 
 * RX060 as provided in the UDB
-* Since late Oct 2026 "smd" in the analysis data set is the REBUILT SMSD (Prepair script), not RX060.
+* Since late Oct 2026 "smd" in the analysis data set is the REBUILT SMSD (script 1.2), not RX060.
 * Without this block the test would compare the rebuilt indicator with itself (100 % agreement in all years).
-* -> use smd_rx060 from the Prepair script; within this test script (nothing saved) "smd" = RX060
+* -> use smd_rx060 from script 1.2; within this test script (nothing saved) "smd" = RX060
 capture confirm variable smd_rx060
 if _rc != 0 {
     gen byte smd_rx060 = RX060 if inlist(RX060, 0, 1)

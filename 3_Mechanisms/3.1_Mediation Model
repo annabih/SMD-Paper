@@ -67,7 +67,7 @@ foreach v in HY020 HY022 HH021 HY090G HY040G PH020 {
     }
 }
 
-* 13 SMSD items (for Part G2): the Prepair script drops its item variables after building smd, so they are rebuilt here
+* 13 SMSD items (for Part G2): script 1.2 drops its item variables after building smd, so they are rebuilt here
 * exactly as there / in the deprivation script (1 = lacking because cannot afford)
 foreach v in HS011 HS021 HS031 HS040 HS050 HS060 HH050 HS110 HD080 PD020 PD030 PD050 PD060 PD070 PD080 {
     capture confirm variable `v'

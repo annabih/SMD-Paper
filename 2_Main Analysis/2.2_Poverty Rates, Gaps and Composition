@@ -156,7 +156,7 @@ foreach r in "" "_real" {
 
 
 *******************************************************************************************************************************************************************************************
-*** PART 5: Severe material and social deprivation (SMSD rebuilt from 13 items, see Prepair script) - IWP Employees vs. AROP w/o IWP
+*** PART 5: Severe material and social deprivation (SMSD rebuilt from 13 items, see script 1.2) - IWP Employees vs. AROP w/o IWP
 *** Post-transfer groups only (SMD is survey-based, no pre-transfer counterpart)
 *** Both 18-64, without old-age benefit recipients
 *******************************************************************************************************************************************************************************************
@@ -222,7 +222,7 @@ nlcom (rel_change_pct: 100 * (_b[1.smd_grp] / _b[0bn.smd_grp] - 1))
 
 *******************************************************************************************************************************************************************************************
 *** PART 6: Composition of AROP w/o IWP by current economic status (who are the non-working poor?)
-*** act_status harmonised from PL031 (until 2020) and PL032 (from 2021), see "Prepair EU-Silc Files"
+*** act_status harmonised from PL031 (until 2020) and PL032 (from 2021), see "1.2_Prepare EU-SILC Files"
 *** Shares in % (weighted), unweighted N, pooled 2018-2024 and by year; pre and post; SMD rate by status (post, SMD sample)
 *******************************************************************************************************************************************************************************************
 

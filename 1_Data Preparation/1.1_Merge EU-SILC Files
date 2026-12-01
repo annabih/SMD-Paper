@@ -2,7 +2,7 @@
 *** Title: Merge EU-SILC cross-sectional UDB files for Austria (MA-II logic on EU-SILC)
 *** Replaces: "Merge EUROMOD output files"
 *** Aim: Merge R, D, H, P files per year and append all available years into one dataset
-*** Note: All variables imported as strings (as in MA-II) to avoid type conflicts when appending; destring happens in script 02
+*** Note: All variables imported as strings (as in MA-II) to avoid type conflicts when appending; destring happens in script 1.2
 *** Note: year = UDB survey year (income reference year = year - 1)
 *** Note: Years 2018-2024; if any year is incomplete the script stops WITHOUT saving (analysis period must be 2018-2024)
 *** Validation (added Dec 2026):

@@ -219,7 +219,7 @@ label variable smd_grp "SMD comparison group, post-transfer"
 tab year smd_grp, missing
 
 ********************************************************************************
-* Controls for the "beyond income" models (script 04, PART 4)
+* Controls for the "beyond income" models (script 2.3)
 ********************************************************************************
 
 * Income position: equivalised post-transfer income in % of poverty threshold

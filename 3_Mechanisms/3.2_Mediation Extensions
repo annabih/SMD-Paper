@@ -1,0 +1,469 @@
+*******************************************************************************************************************************************************************************************
+*** Title: 3.2 Mediation extensions - further checks of the mediation model in 3.1
+*** Runs after the data preparation (1.1-1.3) and independently of 3.1 (reloads the data and rebuilds the mediators).
+*** Main model as in 3.1: W smd_grp (1 = IWP Employees, 0 = AROP w/o IWP), Y smd (SMSD rebuilt from 13 items),
+***   X = socio-demographics + health, mediators M1 income position (inc_rel), M2 housing cost burden (hc_share),
+***   M4 other earners in the household (x_OTHW); KHB decomposition (Karlson, Holm & Breen 2012) as in 3.1.
+*** Extensions:
+***   A  Years in paid work (PL200) as additional confounder in X (run MAIN_exp). Work history before the current status and
+***      a proxy for savings built up in the past. Grouped: 0, 1-4, 5-9, 10-19, 20+ years, missing as own category.
+***      Earlier result (ladder): prior work experience rather enlarges the gap.
+***   B  Private transfers from other households (HY080G, share of disposable income) as additional resource mediator M5
+***      (run MAIN_prv). Expected to work against the gap: the non-employed poor receive such transfers more often.
+***   C  Type of non-employment (act_status, harmonised from PL031/PL032 in script 1.2): MAIN and the health variant hM
+***      separately for IWP vs. unemployed (U), disabled / unable to work (D), pupils / students (S) and all other
+***      non-employed (O: currently employed at the interview, domestic tasks / care, early retired, other, missing).
+***      Question: does health explain the gap relative to those unable to work, and something else relative to the
+***      unemployed? Small groups (D, S): shares are imprecise, read the pp values and p-values together.
+***   Check: non-cash employee income PY020 (gross G or net N, whichever exists) - descriptive only (in 3.1 PY020G was 0).
+*** Samples: A and B use one common sample (comparison groups with SMSD, income position, housing cost burden, other
+***   earners and private transfers; perfectly predicted observations dropped once), so MAIN, MAIN_exp and MAIN_prv are
+***   directly comparable; N can differ marginally from 3.1. C uses the subsample of each type (perfectly predicted
+***   observations dropped within the subsample).
+*** Parts: A setup | B descriptives | C ladder | D KHB runs (A, B, C) with khb p-values | E export
+*** Output: Mediation_Extensions_log.txt, sheets Med_ext and Med_ext_ladder in 05_Deprivation_Results.xlsx
+*** Requires: khb (installed automatically from SSC if missing)
+*******************************************************************************************************************************************************************************************
+
+capture log close
+clear all
+set more off
+set varabbrev off
+log using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/Mediation_Extensions_log.txt", text replace
+
+use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_All_Years_Adjusted.dta", clear
+keep if inrange(year, 2018, 2024)
+egen long hh_cl = group(year idhh)
+svyset hh_cl [pw=dwt], vce(linearized)
+
+global YVAR "smd"
+capture which khb
+if _rc != 0 ssc install khb
+
+*******************************************************************************************************************************************************************************************
+*** PART A: Setup - raw variables, mediators, extensions, sample
+*******************************************************************************************************************************************************************************************
+
+foreach v in HY020 HY070G HY080G HH070 HH021 HY090G HY040G PH020 PL200 {
+    capture confirm variable `v'
+    if _rc != 0 {
+        di as error "`v' not in the dataset - add it in the merge script (created as missing)"
+        gen double `v' = .
+    }
+    capture confirm string variable `v'
+    if _rc == 0 {
+        replace `v' = subinstr(`v', ",", ".", .)
+        destring `v', replace force
+    }
+}
+
+* X: chronic illness (PH020: 1 yes, 2 no), missing = 99 (as in 3.1)
+capture drop x_PH020
+gen int x_PH020 = PH020
+replace x_PH020 = 99 if missing(x_PH020)
+
+* M2: housing cost burden (as in 3.1)
+capture drop hc_share
+gen double hc_share = 100 * (12 * HH070 - cond(missing(HY070G), 0, HY070G)) / (HY020 - cond(missing(HY070G), 0, HY070G)) if !missing(HH070, HY020) & HY020 - cond(missing(HY070G), 0, HY070G) > 0
+replace hc_share = 0 if hc_share < 0 & !missing(hc_share)
+replace hc_share = 100 if hc_share > 100 & !missing(hc_share)
+label variable hc_share "Housing cost burden (% of disposable income, net of housing allowances)"
+
+* M4: other persons (18-64) in the household working >= 7 months, excluding the person, 0 / 1 / 2+ (as in 3.1)
+capture drop n_work_hh x_OTHW
+bysort year idhh: egen n_work_hh = total(any_worker == 1)
+gen byte x_OTHW = n_work_hh - (any_worker == 1)
+replace x_OTHW = 2 if x_OTHW > 2 & !missing(x_OTHW)
+capture label drop othwlbl
+label define othwlbl 0 "No other earner" 1 "One other earner" 2 "Two or more"
+label values x_OTHW othwlbl
+
+* M5 (extension B): private transfers from other households in % of disposable household income (0 if none)
+capture drop sh_private rec_private
+gen double sh_private = 100 * cond(missing(HY080G), 0, HY080G) / HY020 if !missing(HY020) & HY020 > 0
+replace sh_private = 0 if sh_private < 0 & !missing(sh_private)
+replace sh_private = 100 if sh_private > 100 & !missing(sh_private)
+gen byte rec_private = (HY080G > 0 & !missing(HY080G))
+label variable sh_private "Transfers from other households (% of disposable income)"
+label variable rec_private "Receives transfers from other households (HY080G > 0)"
+
+* Extension A: years in paid work (PL200), grouped; missing = own category 9
+capture drop exper
+gen byte exper = 9
+replace exper = 0 if PL200 == 0
+replace exper = 1 if PL200 > 0 & PL200 < 5
+replace exper = 2 if PL200 >= 5 & PL200 < 10
+replace exper = 3 if PL200 >= 10 & PL200 < 20
+replace exper = 4 if PL200 >= 20 & !missing(PL200)
+capture label drop experlbl
+label define experlbl 0 "0 years" 1 "1-4 years" 2 "5-9 years" 3 "10-19 years" 4 "20+ years" 9 "Missing"
+label values exper experlbl
+label variable exper "Years spent in paid work (PL200), grouped"
+
+* Extension C: type of non-employment (only for AROP w/o IWP); IWP Employees = 0
+capture drop nep_type
+gen byte nep_type = 0 if smd_grp == 1
+replace nep_type = 1 if smd_grp == 0 & act_status == 2
+replace nep_type = 2 if smd_grp == 0 & act_status == 5
+replace nep_type = 3 if smd_grp == 0 & act_status == 3
+replace nep_type = 4 if smd_grp == 0 & missing(nep_type)
+capture label drop neplbl
+label define neplbl 0 "IWP Employees" 1 "U unemployed" 2 "D disabled / unable to work" 3 "S pupils / students" 4 "O other non-employed"
+label values nep_type neplbl
+label variable nep_type "Comparison group by type of non-employment"
+
+* Variable lists (block numbers as in 3.1; block 5 = private transfers, block 8 = health)
+global XSOC "i.year i.age_grp i.sex i.hh_type i.educ3 i.region i.urban"
+global XHEALTH "i.health_bad i.limit i.x_PH020"
+global XFV "$XSOC $XHEALTH"
+global XFV_MAIN "$XFV"
+global M1 "c.inc_rel"
+global M2 "c.hc_share"
+global M4 "i.x_OTHW"
+global M5 "c.sh_private"
+global M8 "$XHEALTH"
+global LBL1 "M1 income level"
+global LBL2 "M2 housing cost burden"
+global LBL4 "M4 other earners"
+global LBL5 "M5 private transfers"
+global LBL8 "Health"
+
+* Sample
+capture drop s_main s_med s_med0
+gen byte s_main = !missing(smd_grp, smd)
+gen byte s_med = (s_main == 1 & !missing(inc_rel, hc_share, x_OTHW, sh_private))
+di _n as result "--- Sample: main analysis vs. extension sample ---"
+tab smd_grp s_med if s_main == 1, missing
+
+* Helper: expand factor-notation lists into 0/1 dummies (lowest category = reference, dropped) - as in 3.1
+capture program drop med_expand
+program define med_expand, rclass
+    syntax anything(name=vlist), prefix(name)
+    local out ""
+    foreach t of local vlist {
+        if substr("`t'", 1, 2) == "i." {
+            local v = substr("`t'", 3, .)
+            capture drop `prefix'`v'_*
+            quietly tab `v' if s_med == 1, gen(`prefix'`v'_)
+            drop `prefix'`v'_1
+            capture unab d : `prefix'`v'_*
+            if _rc == 0 local out "`out' `d'"
+        }
+        else {
+            local v = subinstr("`t'", "c.", "", 1)
+            local out "`out' `v'"
+        }
+    }
+    return local list "`out'"
+end
+
+* Helper: keep only variables that vary in a given sample (khb stops with "subscript invalid" if a variable is constant)
+capture program drop med_nonconst
+program define med_nonconst, rclass
+    syntax varlist, sample(varname)
+    local out ""
+    foreach v of local varlist {
+        quietly summarize `v' if `sample' == 1
+        if r(N) > 1 & r(sd) > 0 & r(sd) < . local out "`out' `v'"
+    }
+    return local list "`out'"
+end
+
+foreach k in 1 2 4 5 8 {
+    med_expand ${M`k'}, prefix(_m_)
+    global MD`k' "`r(list)'"
+}
+
+* Perfectly predicted observations in the largest model are dropped once (same sample for MAIN, MAIN_exp, MAIN_prv)
+gen byte s_med0 = s_med
+quietly logit smd i.smd_grp $XFV i.exper $MD1 $MD2 $MD4 $MD5 [pw=dwt] if s_med == 1
+replace s_med = 0 if s_med == 1 & !e(sample)
+di _n as result "--- Observations dropped because perfectly predicted ---"
+count if s_med0 == 1 & s_med == 0
+* rebuild the dummies on the final sample
+foreach k in 1 2 4 5 8 {
+    med_expand ${M`k'}, prefix(_m_)
+    global MD`k' "`r(list)'"
+}
+tab smd_grp if s_med == 1
+
+* Subsamples for extension C: IWP Employees + one type of non-employed; perfectly predicted observations dropped within
+* the subsample (largest model: socio-demographics, health, M1, M2, M4)
+local g = 0
+foreach t in U D S O {
+    local g = `g' + 1
+    capture drop s_`t'
+    gen byte s_`t' = (s_med == 1 & (nep_type == 0 | nep_type == `g'))
+    quietly logit smd i.smd_grp $XFV $MD1 $MD2 $MD4 [pw=dwt] if s_`t' == 1
+    replace s_`t' = 0 if s_`t' == 1 & !e(sample)
+    di _n as result "--- Subsample `t': observations by group (after dropping perfectly predicted observations) ---"
+    tab smd_grp if s_`t' == 1
+}
+
+* Result files
+tempfile f_ext f_lad
+postfile med_ext str10 run str60 desc double(n n_nep) str26 component double(logit share pp rel p) using `f_ext', replace
+postfile med_lad str10 model str60 label double(s_nep s_iwp pp pp_se rel rel_se n) using `f_lad', replace
+
+*******************************************************************************************************************************************************************************************
+*** PART B: Descriptives - work experience, private transfers, non-cash income, composition by type of non-employment
+*******************************************************************************************************************************************************************************************
+
+di _n as result "--- Check: PL200 (years in paid work) available per year (comparison groups, % missing) ---"
+capture drop pl200_miss
+gen byte pl200_miss = missing(PL200)
+tab year pl200_miss if s_main == 1, row nofreq
+tab smd_grp pl200_miss if s_main == 1, row nofreq
+di _n as result "--- Years in paid work by group (weighted) ---"
+svy, subpop(s_med): tabulate exper smd_grp, column percent
+table smd_grp if s_med == 1 & !missing(PL200) [aw=dwt], statistic(mean PL200) statistic(p50 PL200) nformat(%9.1f)
+
+di _n as result "--- Private transfers from other households by group (weighted) ---"
+table smd_grp if s_med == 1 [aw=dwt], statistic(mean rec_private sh_private) nformat(%9.3f)
+table nep_type if s_med == 1 [aw=dwt], statistic(mean rec_private sh_private) nformat(%9.3f)
+
+di _n as result "--- Non-cash employee income PY020 (G or N): share with positive values by group ---"
+foreach s in G N {
+    capture confirm variable PY020`s'
+    if _rc == 0 {
+        capture confirm string variable PY020`s'
+        if _rc == 0 {
+            replace PY020`s' = subinstr(PY020`s', ",", ".", .)
+            destring PY020`s', replace force
+        }
+        capture drop rec_py020`s'
+        gen byte rec_py020`s' = (PY020`s' > 0 & !missing(PY020`s'))
+        di as text "PY020`s': non-missing values in the comparison groups"
+        count if s_med == 1 & !missing(PY020`s')
+        table smd_grp if s_med == 1 [aw=dwt], statistic(mean rec_py020`s') nformat(%9.3f)
+    }
+    else {
+        di as text "PY020`s' not in the dataset"
+    }
+}
+
+di _n as result "--- Composition of AROP w/o IWP by type of non-employment and SMSD rate by type (weighted) ---"
+svy, subpop(s_med): tabulate nep_type, percent
+table nep_type if s_med == 1 [aw=dwt], statistic(mean smd inc_rel hc_share sh_private) nformat(%9.3f)
+di _n as result "--- Health by type of non-employment (weighted shares) ---"
+svy, subpop(s_med): tabulate health_bad nep_type, column percent
+svy, subpop(s_med): tabulate limit nep_type, column percent
+
+*******************************************************************************************************************************************************************************************
+*** PART C: Ladder - predicted SMSD and gap (svy, subpop; pp and % of NEP)
+*******************************************************************************************************************************************************************************************
+
+capture program drop med_row
+program define med_row
+    args model label controls sample
+    quietly svy, subpop(`sample'): logit smd i.smd_grp $XFV `controls'
+    local n = e(N_sub)
+    quietly margins smd_grp, subpop(`sample') vce(unconditional) post
+    local s1 = 100 * _b[1.smd_grp]
+    local s0 = 100 * _b[0bn.smd_grp]
+    quietly nlcom (pp: 100 * (_b[1.smd_grp] - _b[0bn.smd_grp])) (rel: 100 * (_b[1.smd_grp] / _b[0bn.smd_grp] - 1)), post
+    post med_lad ("`model'") ("`label'") (`s0') (`s1') (_b[pp]) (_se[pp]) (_b[rel]) (_se[rel]) (`n')
+    di as text %-10s "`model'" %-52s " `label'" " NEP " %5.2f `s0' " IWP " %5.2f `s1' " " %6.2f _b[pp] " pp (" %4.2f _se[pp] ") " %6.1f _b[rel] " % (" %4.1f _se[rel] ") N=" `n'
+end
+
+di _n as result "--- Ladder: extensions A and B (common sample) ---"
+med_row "X" "X (total gap)" "" "s_med"
+med_row "X_exp" "X + years in paid work (total gap, A)" "i.exper" "s_med"
+med_row "MAIN" "MAIN: X + M1 + M2 + M4" "$MD1 $MD2 $MD4" "s_med"
+med_row "MAIN_exp" "MAIN_exp: X + years in paid work + M1 + M2 + M4" "i.exper $MD1 $MD2 $MD4" "s_med"
+med_row "MAIN_prv" "MAIN_prv: X + M1 + M2 + M4 + private transfers" "$MD1 $MD2 $MD4 $MD5" "s_med"
+
+di _n as result "--- Ladder: extension C, IWP vs. each type of non-employment ---"
+foreach t in U D S O {
+    global XFV "$XSOC"
+    med_row "`t'_Xsoc" "`t': X without health (total gap, variant hM)" "" "s_`t'"
+    global XFV "$XFV_MAIN"
+    med_row "`t'_X" "`t': X (total gap)" "" "s_`t'"
+    med_row "`t'_MAIN" "`t': MAIN" "$MD1 $MD2 $MD4" "s_`t'"
+}
+global XFV "$XFV_MAIN"
+
+*******************************************************************************************************************************************************************************************
+*** PART D: KHB decompositions (point estimates by hand, as in 3.1) and p-values of total, direct and indirect effect from
+***   the official khb command (logit scale, clustered by household, delta method)
+*******************************************************************************************************************************************************************************************
+
+* One decomposition; uses globals YVAR, BLOCKS, XFV, SAMPLE, MD1-MD8 (as med_khb in 3.1, with a variable sample)
+capture program drop med_khb
+program define med_khb, rclass
+    tempname bm
+    local allm ""
+    foreach k of global BLOCKS {
+        local allm "`allm' ${MD`k'}"
+    }
+    quietly logit $YVAR i.smd_grp $XFV `allm' [pw=dwt] if $SAMPLE == 1
+    local bdir = _b[1.smd_grp]
+    local j = 0
+    foreach z of local allm {
+        local j = `j' + 1
+        local beta`j' = _b[`z']
+    }
+    quietly margins, dydx(smd_grp)
+    matrix `bm' = r(b)
+    local adir = 100 * `bm'[1, colnumb(`bm', "1.smd_grp")]
+    quietly margins, at(smd_grp = 0)
+    matrix `bm' = r(b)
+    local p0d = 100 * `bm'[1, 1]
+    local rlist ""
+    local j = 0
+    foreach k of global BLOCKS {
+        local c`k' = 0
+        foreach z of global MD`k' {
+            local j = `j' + 1
+            quietly regress `z' i.smd_grp $XFV [pw=dwt] if $SAMPLE == 1
+            local c`k' = `c`k'' + _b[1.smd_grp] * `beta`j''
+            tempvar r`j'
+            quietly predict double `r`j'' if $SAMPLE == 1, residuals
+            local rlist "`rlist' `r`j''"
+        }
+    }
+    quietly logit $YVAR i.smd_grp $XFV `rlist' [pw=dwt] if $SAMPLE == 1
+    local btot = _b[1.smd_grp]
+    quietly margins, dydx(smd_grp)
+    matrix `bm' = r(b)
+    local atot = 100 * `bm'[1, colnumb(`bm', "1.smd_grp")]
+    quietly margins, at(smd_grp = 0)
+    matrix `bm' = r(b)
+    local p0t = 100 * `bm'[1, 1]
+    local bind = `btot' - `bdir'
+    local aind = `atot' - `adir'
+    return scalar btot = `btot'
+    return scalar bdir = `bdir'
+    return scalar bind = `bind'
+    return scalar sdir = 100 * `bdir' / `btot'
+    return scalar sind = 100 * `bind' / `btot'
+    return scalar atot = `atot'
+    return scalar adir = `adir'
+    return scalar aind = `aind'
+    return scalar rtot = 100 * `atot' / `p0t'
+    return scalar rdir = 100 * `adir' / `p0d'
+    return scalar rind = 100 * `aind' / `p0t'
+    local csum = 0
+    foreach k of global BLOCKS {
+        local csum = `csum' + `c`k''
+        return scalar c`k' = `c`k''
+        return scalar s`k' = 100 * `c`k'' / `btot'
+        return scalar pp`k' = `c`k'' / `bind' * `aind'
+        return scalar rel`k' = 100 * (`c`k'' / `bind' * `aind') / `p0t'
+    }
+    return scalar check = `bind' - `csum'
+end
+
+* One run: args run name, description, blocks, X list, sample. Constant mediator dummies in the sample are left out
+* (subsamples), the decomposition is posted, then khb gives the p-values of total (Reduced), direct (Full), indirect (Diff)
+capture program drop med_run
+program define med_run
+    args run desc blocks xlist sample
+    global XFV "`xlist'"
+    global BLOCKS "`blocks'"
+    global SAMPLE "`sample'"
+    * mediator dummies that vary in this sample
+    local mm ""
+    foreach k of local blocks {
+        local orig`k' "${MD`k'}"
+        med_nonconst ${MD`k'}, sample(`sample')
+        global MD`k' "`r(list)'"
+        local mm "`mm' ${MD`k'}"
+    }
+    * concomitant dummies for khb (X expanded, constant ones left out)
+    med_expand `xlist', prefix(_x_)
+    local xd "`r(list)'"
+    med_nonconst `xd', sample(`sample')
+    local xd "`r(list)'"
+    quietly count if `sample' == 1
+    local n = r(N)
+    quietly count if `sample' == 1 & smd_grp == 0
+    local n_nep = r(N)
+    * point estimates
+    med_khb
+    local check = r(check)
+    local btot = r(btot)
+    local bdir = r(bdir)
+    local bind = r(bind)
+    local sdir = r(sdir)
+    local sind = r(sind)
+    local atot = r(atot)
+    local adir = r(adir)
+    local aind = r(aind)
+    local rtot = r(rtot)
+    local rdir = r(rdir)
+    local rind = r(rind)
+    foreach k of local blocks {
+        local c`k' = r(c`k')
+        local s`k' = r(s`k')
+        local pp`k' = r(pp`k')
+        local rel`k' = r(rel`k')
+    }
+    * p-values from khb
+    local p_tot = .
+    local p_dir = .
+    local p_ind = .
+    di _n as result "=== khb `run' (`desc') ===" _n as text "N = `n' (AROP w/o IWP: `n_nep'), check (c - c' - sum a*b, should be ~0): " %12.10f `check'
+    capture noisily khb logit $YVAR smd_grp || `mm' if `sample' == 1 [pw=dwt], concomitant(`xd') vce(cluster hh_cl) summary disentangle
+    if _rc == 0 {
+        capture local p_tot = 2 * normal(-abs(_b[smd_grp:Reduced] / _se[smd_grp:Reduced]))
+        capture local p_dir = 2 * normal(-abs(_b[smd_grp:Full] / _se[smd_grp:Full]))
+        capture local p_ind = 2 * normal(-abs(_b[smd_grp:Diff] / _se[smd_grp:Diff]))
+    }
+    foreach k of local blocks {
+        post med_ext ("`run'") ("`desc'") (`n') (`n_nep') ("via ${LBL`k'}") (`c`k'') (`s`k'') (`pp`k'') (`rel`k'') (.)
+        di as text %-26s "via ${LBL`k'}" " logit " %7.3f `c`k'' "  share of gap " %6.1f `s`k'' " %  " %6.2f `pp`k'' " pp  " %6.1f `rel`k'' " % of NEP"
+    }
+    post med_ext ("`run'") ("`desc'") (`n') (`n_nep') ("indirect") (`bind') (`sind') (`aind') (`rind') (`p_ind')
+    post med_ext ("`run'") ("`desc'") (`n') (`n_nep') ("direct c'") (`bdir') (`sdir') (`adir') (`rdir') (`p_dir')
+    post med_ext ("`run'") ("`desc'") (`n') (`n_nep') ("total c") (`btot') (100) (`atot') (`rtot') (`p_tot')
+    di as text %-26s "indirect" " logit " %7.3f `bind' "  share of gap " %6.1f `sind' " %  " %6.2f `aind' " pp  " %6.1f `rind' " % of NEP  p=" %5.3f `p_ind'
+    di as text %-26s "direct c'" " logit " %7.3f `bdir' "  share of gap " %6.1f `sdir' " %  " %6.2f `adir' " pp  " %6.1f `rdir' " % of NEP  p=" %5.3f `p_dir'
+    di as text %-26s "total c" " logit " %7.3f `btot' "  share of gap " %6.1f 100 " %  " %6.2f `atot' " pp  " %6.1f `rtot' " % of NEP  p=" %5.3f `p_tot'
+    * restore the full mediator lists
+    foreach k of local blocks {
+        global MD`k' "`orig`k''"
+    }
+    global XFV "$XFV_MAIN"
+    global SAMPLE ""
+end
+
+* Reference and extensions A and B (common sample)
+med_run "MAIN" "Main model (as 3.1)" "1 2 4" "$XSOC $XHEALTH" "s_med"
+med_run "MAIN_exp" "A: + years in paid work (PL200) in X" "1 2 4" "$XSOC $XHEALTH i.exper" "s_med"
+med_run "MAIN_prv" "B: + private transfers (HY080G) as mediator M5" "1 2 4 5" "$XSOC $XHEALTH" "s_med"
+med_run "MAIN_hM" "Health as mediator (as 3.1, common sample)" "1 2 4 8" "$XSOC" "s_med"
+
+* Extension C: by type of non-employment, health as confounder (main) and as mediator (hM)
+local g = 0
+foreach t in U D S O {
+    local g = `g' + 1
+    local lab : label neplbl `g'
+    med_run "`t'_MAIN" "C: IWP vs. `lab' - health in X" "1 2 4" "$XSOC $XHEALTH" "s_`t'"
+    med_run "`t'_hM" "C: IWP vs. `lab' - health as mediator" "1 2 4 8" "$XSOC" "s_`t'"
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART E: Export
+*******************************************************************************************************************************************************************************************
+
+postclose med_ext
+postclose med_lad
+
+use `f_ext', clear
+format logit %7.3f
+format share rel %6.1f
+format pp %6.2f
+format p %6.4f
+format n n_nep %6.0f
+list run component logit share pp rel p n n_nep, noobs abbreviate(10) sepby(run)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Med_ext", replace) firstrow(variables)
+
+use `f_lad', clear
+format s_nep s_iwp pp pp_se %6.2f
+format rel rel_se %6.1f
+list model s_nep s_iwp pp pp_se rel rel_se n, noobs abbreviate(10) separator(0)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Med_ext_ladder", replace) firstrow(variables)
+
+di as result "=== FERTIG ==="
+log close

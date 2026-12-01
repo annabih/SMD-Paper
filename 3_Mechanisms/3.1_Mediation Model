@@ -295,6 +295,18 @@ program define med_expand, rclass
     return local list "`out'"
 end
 
+* Helper: keep only variables that vary in a given sample (khb stops with "subscript invalid" if a variable is constant)
+capture program drop med_nonconst
+program define med_nonconst, rclass
+    syntax varlist, sample(varname)
+    local out ""
+    foreach v of local varlist {
+        quietly summarize `v' if `sample' == 1
+        if r(N) > 1 & r(sd) > 0 & r(sd) < . local out "`out' `v'"
+    }
+    return local list "`out'"
+end
+
 forvalues k = 1/8 {
     global MD`k' ""
     if "${M`k'}" != "" {
@@ -312,6 +324,14 @@ quietly logit smd i.smd_grp $XFV $MD1 $MD2 $MD3 $MD4 [pw=dwt] if s_med == 1
 replace s_med = 0 if s_med == 1 & !e(sample)
 di _n as result "--- Observations dropped because perfectly predicted ---"
 count if s_med0 == 1 & s_med == 0
+* rebuild the mediator dummies on the final sample, so that no category is empty (constant) after the drop
+forvalues k = 1/8 {
+    global MD`k' ""
+    if "${M`k'}" != "" {
+        med_expand ${M`k'}, prefix(_m_)
+        global MD`k' "`r(list)'"
+    }
+}
 di _n as result "--- Sparse cells: observations and SMSD cases per category (final sample) ---"
 foreach v in hh_type educ3 region urban health_bad limit x_PH020 tenure rent_inc x_OTHW {
     tab `v' smd if s_med == 1
@@ -544,10 +564,14 @@ med_expand $XSOC, prefix(_xs_)
 global XD_SOC "`r(list)'"
 med_expand i.tenure, prefix(_xt_)
 global XD_TEN "$XD `r(list)'"
+med_nonconst $MM $MD8, sample(s_med)
+global MM_HM "`r(list)'"
+med_nonconst $XD_SOC, sample(s_med)
+global XD_SOC "`r(list)'"
 di _n as result "=== khb variant MAIN_hM (health as mediator): logit scale, contribution of each mediator ==="
-capture noisily khb logit smd smd_grp || $MM $MD8 if s_med == 1 [pw=dwt], concomitant($XD_SOC) vce(cluster hh_cl) summary disentangle
+capture noisily khb logit smd smd_grp || $MM_HM if s_med == 1 [pw=dwt], concomitant($XD_SOC) vce(cluster hh_cl) summary disentangle
 di _n as result "=== khb variant MAIN_hM (health as mediator): probability scale (APE) ==="
-capture noisily khb logit smd smd_grp || $MM $MD8 if s_med == 1 [pw=dwt], concomitant($XD_SOC) vce(cluster hh_cl) ape
+capture noisily khb logit smd smd_grp || $MM_HM if s_med == 1 [pw=dwt], concomitant($XD_SOC) vce(cluster hh_cl) ape
 di _n as result "=== khb variant MAIN_tX (tenure in X): logit scale, contribution of each mediator ==="
 capture noisily khb logit smd smd_grp || $MM if s_med == 1 [pw=dwt], concomitant($XD_TEN) vce(cluster hh_cl) summary disentangle
 di _n as result "=== khb variant MAIN_tX (tenure in X): probability scale (APE) ==="
@@ -598,7 +622,17 @@ foreach y of local items {
     local tot_p = .
     local ind_p = .
     local dir_p = .
-    capture noisily khb logit `y' smd_grp || $MM_C if s_med == 1 [pw=dwt], concomitant($XD) vce(cluster hh_cl) disentangle
+    * khb needs a sample without perfectly predicted observations and without constant variables (rare items, e.g. shoes)
+    capture drop s_item
+    quietly logit `y' smd_grp $XD $MM_C [pw=dwt] if s_med == 1
+    gen byte s_item = e(sample)
+    quietly count if s_med == 1 & s_item == 0
+    if r(N) > 0 di as text "Note: " r(N) " observations perfectly predicted for `y' - left out of the khb p-values"
+    med_nonconst $XD, sample(s_item)
+    local xd_i "`r(list)'"
+    med_nonconst $MM_C, sample(s_item)
+    local mm_i "`r(list)'"
+    capture noisily khb logit `y' smd_grp || `mm_i' if s_item == 1 [pw=dwt], concomitant(`xd_i') vce(cluster hh_cl) disentangle
     if _rc == 0 {
         capture local tot_p = 2 * normal(-abs(_b[smd_grp:Reduced] / _se[smd_grp:Reduced]))
         capture local dir_p = 2 * normal(-abs(_b[smd_grp:Full] / _se[smd_grp:Full]))
@@ -633,11 +667,13 @@ foreach run in MAIN ROB {
     }
 }
 
-* Natural effects with W x M interaction for the two continuous mediators, one at a time (only Stata 18 or newer)
+* Natural effects with W x M interaction for the two continuous mediators, one at a time (only Stata 18 or newer).
+* mediate does not combine a logit outcome model with a linear mediator model, so the outcome model is a probit here;
+* the effects are reported on the probability scale and can be compared with the KHB-APE values (pp).
 if c(stata_version) >= 18 {
     foreach m in inc_rel hc_share {
         di _n as result "--- mediate: natural indirect / direct effect with W x M interaction, mediator `m' alone ---"
-        capture noisily mediate (smd $XFV, logit) (`m' $XFV, linear) (smd_grp) [pw=dwt] if s_med == 1, vce(cluster hh_cl)
+        capture noisily mediate (smd $XFV, probit) (`m' $XFV, linear) (smd_grp) [pw=dwt] if s_med == 1, vce(cluster hh_cl)
         if _rc == 0 {
             capture noisily estat proportion
         }

@@ -189,6 +189,18 @@ program define med_expand, rclass
     return local list "`out'"
 end
 
+* Helper: keep only variables that vary in a given sample (khb stops with "subscript invalid" if a variable is constant)
+capture program drop med_nonconst
+program define med_nonconst, rclass
+    syntax varlist, sample(varname)
+    local out ""
+    foreach v of local varlist {
+        quietly summarize `v' if `sample' == 1
+        if r(N) > 1 & r(sd) > 0 & r(sd) < . local out "`out' `v'"
+    }
+    return local list "`out'"
+end
+
 forvalues k = 1/5 {
     global MD`k' ""
     if "${M`k'}" != "" {
@@ -205,6 +217,15 @@ quietly logit smd i.smd_grp $XFV $ALLM [pw=RB062] if s_med == 1
 replace s_med = 0 if s_med == 1 & !e(sample)
 di _n as result "--- Observations dropped because perfectly predicted ---"
 count if s_med0 == 1 & s_med == 0
+* rebuild the mediator dummies on the final sample, so that no category is empty (constant) after the drop
+forvalues k = 1/5 {
+    global MD`k' ""
+    if "${M`k'}" != "" {
+        med_expand ${M`k'}, prefix(_m_)
+        global MD`k' "`r(list)'"
+    }
+}
+global ALLM "$MD1 $MD2 $MD3 $MD4 $MD5"
 di _n as result "--- Sparse cells: observations and SMSD cases per category (final sample) ---"
 foreach v in state_lag act_status_lag health_bad_lag limit_lag chronic_lag hh_type educ3 tenure rent_inc x_OTHW {
     tab `v' smd if s_med == 1
@@ -414,7 +435,9 @@ global MM "$MD1 $MD2 $MD4"
 med_expand i.tenure, prefix(_xt_)
 global XD_TEN "$XD `r(list)'"
 di _n as result "=== khb variant main_hM (health in t as mediator): logit scale, contribution of each mediator ==="
-capture noisily khb logit smd smd_grp || $MM $MD5 if s_med == 1 [pw=RB062], concomitant($XD) vce(cluster pid) summary disentangle
+med_nonconst $MM $MD5, sample(s_med)
+global MM_HM "`r(list)'"
+capture noisily khb logit smd smd_grp || $MM_HM if s_med == 1 [pw=RB062], concomitant($XD) vce(cluster pid) summary disentangle
 di _n as result "=== khb variant main_tX (tenure in X): logit scale, contribution of each mediator ==="
 capture noisily khb logit smd smd_grp || $MM if s_med == 1 [pw=RB062], concomitant($XD_TEN) vce(cluster pid) summary disentangle
 

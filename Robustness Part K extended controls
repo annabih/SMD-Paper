@@ -58,7 +58,7 @@ gen byte dep_car = (HS110 == 2) if inlist(HS110, 1, 2, 3)
 gen byte dep_furniture = (HD080 == 2) if inlist(HD080, 1, 2, 3)
 
 * Arrears (composite): any arrears on rent/mortgage, utilities or loans; missing only if all three missing
-gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if !missing(HS011) | !missing(HS021) | !missing(HS031)
+gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if inlist(HS011, 1, 2, 3) | inlist(HS021, 1, 2, 3) | inlist(HS031, 1, 2, 3)
 
 * Arrears sub-items (supplementary)
 gen byte dep_arr_rent = inlist(HS011, 1, 2) if inlist(HS011, 1, 2, 3)

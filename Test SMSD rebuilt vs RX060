@@ -54,7 +54,7 @@ gen byte dep_meal = (HS050 == 2) if inlist(HS050, 1, 2)
 gen byte dep_warm = (HH050 == 2) if inlist(HH050, 1, 2)
 gen byte dep_car = (HS110 == 2) if inlist(HS110, 1, 2, 3)
 gen byte dep_furniture = (HD080 == 2) if inlist(HD080, 1, 2, 3)
-gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if !missing(HS011) | !missing(HS021) | !missing(HS031)
+gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if inlist(HS011, 1, 2, 3) | inlist(HS021, 1, 2, 3) | inlist(HS031, 1, 2, 3)
 gen byte dep_clothes = (PD020 == 2) if inlist(PD020, 1, 2, 3)
 gen byte dep_shoes = (PD030 == 2) if inlist(PD030, 1, 2, 3)
 gen byte dep_social = (PD050 == 2) if inlist(PD050, 1, 2, 3)
@@ -75,11 +75,16 @@ label variable smsd13 "SMSD rebuilt: >= 7 of 13 lacking, all 13 valid"
 gen byte smsd13l = (dep_n >= 7) if dep_valid >= 10
 label variable smsd13l "SMSD rebuilt: >= 7 lacking, >= 10 items valid"
 
-* RX060 as used in all analyses
-capture confirm variable smd
+* RX060 as provided in the UDB
+* Since late Oct 2026 "smd" in the analysis data set is the REBUILT SMSD (Prepair script), not RX060.
+* Without this block the test would compare the rebuilt indicator with itself (100 % agreement in all years).
+* -> use smd_rx060 from the Prepair script; within this test script (nothing saved) "smd" = RX060
+capture confirm variable smd_rx060
 if _rc != 0 {
-    gen byte smd = RX060 if inlist(RX060, 0, 1)
+    gen byte smd_rx060 = RX060 if inlist(RX060, 0, 1)
 }
+capture drop smd
+gen byte smd = smd_rx060
 label variable smd "RX060 as provided (old SMD 2018-2020, SMSD 2021-2024)"
 
 gen byte period = cond(year <= 2020, 1, 2)

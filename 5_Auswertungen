@@ -12,6 +12,8 @@
 *** Money amounts: monthly EUR, nominal; gaps and euro bands additionally real (HICP Austria, prices of 2023)
 *** year = UDB survey year (income reference year = year - 1)
 *** Table "Total" rows = pooled over all years (person-weighted)
+*** Interpretation PART 5: group differences are adjusted associations, not causal effects of employment
+*** Timing: income refers to the previous calendar year, deprivation items to the situation at the interview (methods section)
 *** Requires: Stata 17 or newer (table ..., statistic())
 *******************************************************************************************************************************************************************************************
 
@@ -191,6 +193,8 @@ gen byte smd_sample = (!missing(smd_grp) & !missing(smd) & inrange(year, 2018, 2
 
 * Household cluster (persons in the same household are not independent); idhh unique only within year
 * DB050 (strata) is only provided for CH; Austria: household as clustering unit
+* Households re-interviewed in later years (rotational panel) cannot be linked across cross-sectional UDB files
+* -> separate clusters per year; standard errors may be slightly too small (limitation in the paper)
 capture drop hh_cl
 egen long hh_cl = group(year idhh)
 svyset hh_cl [pw=dwt], vce(linearized)

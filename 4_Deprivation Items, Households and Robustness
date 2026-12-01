@@ -12,10 +12,15 @@
 ***   PART H: Sector within IWP Employees - IWP rate and SMD by sector (sector exists only for persons with a job)
 ***   PART I: Robustness - AROP w/o IWP without students (R2) and unemployed only (R3); SMD M1/M5/M11/M12 (rebuilt and RX060), items M1/M12
 ***   PART J: Further robustness - health Wald test, M12 on M11 sample, flexible income control, NEP without currently employed (R4),
-***           wealth proxies (M13a/M13/M13h), SMSD without arrears
+***           wealth proxies (M13a/M13/M13h), SMSD without arrears, J7 PB040 instead of RB050 as weight
+*** Interpretation: group differences are adjusted associations (observational data, selected low-income groups),
+***   not causal effects of employment -> paper text: "adjusted (group) difference", not "employment effect"
+***   ("effect" in program/sheet names below is kept only for compatibility with the export and LaTeX tables)
 *** Groups: smd_grp (script 03): 1 = IWP Employees, 0 = AROP w/o IWP; both 18-64, post-transfer, without old-age benefit recipients
 *** Outcome: smd = SMSD rebuilt from the 13 items for all years (Prepair script); RX060 as provided (smd_rx060) only as robustness (Part I)
 *** Survey design: svyset hh_cl [pw=dwt] (household cluster, idhh unique within year)
+***   Simplification: no strata/PSU for Austria in the UDB (DB050 only for CH); households observed in several years
+***   (rotational panel) cannot be linked across cross-sectional UDB files -> treated as separate clusters (limitation in the paper)
 *** Effects reported as OR and as average predicted shares (margins) with pp difference and relative change in %
 *** Input: SILC_All_Years_Adjusted.dta (script 03)
 *** Output: 05_Deprivation_log.txt, 05_Deprivation_Results.xlsx (one sheet per part)
@@ -70,7 +75,7 @@ gen byte dep_car = (HS110 == 2) if inlist(HS110, 1, 2, 3)
 gen byte dep_furniture = (HD080 == 2) if inlist(HD080, 1, 2, 3)
 
 * Arrears (composite): any arrears on rent/mortgage, utilities or loans; missing only if all three missing
-gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if !missing(HS011) | !missing(HS021) | !missing(HS031)
+gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if inlist(HS011, 1, 2, 3) | inlist(HS021, 1, 2, 3) | inlist(HS031, 1, 2, 3)
 
 * Arrears sub-items (supplementary)
 gen byte dep_arr_rent = inlist(HS011, 1, 2) if inlist(HS011, 1, 2, 3)
@@ -606,6 +611,8 @@ postclose `prb'
 ***      M13 = M13a + capital income (HY090G > 0) + rental income (HY040G > 0); M13h = M13 + health
 ***      capital income is close to the outcome (savings <-> coping with unexpected expenses) -> M13a is the main variant
 ***   J6 SMSD without the arrears item (12 items, >= 7 lacking): tenure mechanically affects mortgage/rent arrears
+***   J7 PB040 (weight for respondents 16+ with personal interview) instead of RB050: the 6 personal items are only asked
+***      in the personal interview; RB050 stays the main weight (Eurostat computes SMSD with RB050)
 *******************************************************************************************************************************************************************************************
 
 di _n(2) as result "=================== PART J: Further robustness ==================="
@@ -707,6 +714,30 @@ foreach y in smd smd12 {
 }
 di _n as result "--- J5: full M13 (odds ratios of the wealth proxies) ---"
 svy, subpop(s_main): logit smd i.smd_grp `c13', or
+
+*** J7: PB040 instead of RB050 as weight (same sample, survey design re-set afterwards)
+capture confirm variable dwt_p
+if _rc != 0 {
+    di as error "dwt_p not in the dataset - re-run the Prepair script"
+    gen double dwt_p = .
+}
+di _n as result "--- J7: SMD comparison sample without PB040 (dropped in J7) ---"
+count if s_main == 1 & missing(dwt_p)
+capture drop s_pb040
+gen byte s_pb040 = (s_main == 1 & !missing(dwt_p))
+svyset hh_cl [pw=dwt_p], vce(linearized)
+foreach m in 1 5 11 12 {
+    di _n as result "--- J7 PB040, M`m': `c`m'' ---"
+    grp_effect smd, sample(s_pb040) group(smd_grp) controls(`c`m'')
+    post `pj' ("J7") ("smd") ("M`m'") (r(n)) (r(or)) (r(or_lo)) (r(or_hi)) (r(p)) (r(s_iwp)) (r(s_axi)) (r(pp)) (r(pp_se)) (r(rel)) (r(rel_se))
+}
+* Same sample with RB050 (difference only from the weight)
+svyset hh_cl [pw=dwt], vce(linearized)
+foreach m in 1 12 {
+    di _n as result "--- J7 RB050 on PB040 sample, M`m': `c`m'' ---"
+    grp_effect smd, sample(s_pb040) group(smd_grp) controls(`c`m'')
+    post `pj' ("J7rb") ("smd") ("M`m'") (r(n)) (r(or)) (r(or_lo)) (r(or_hi)) (r(p)) (r(s_iwp)) (r(s_axi)) (r(pp)) (r(pp_se)) (r(rel)) (r(rel_se))
+}
 postclose `pj'
 
 

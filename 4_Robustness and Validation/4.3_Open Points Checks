@@ -85,16 +85,18 @@ gen byte dep_pocket = (PD070 == 2) if inlist(PD070, 1, 2, 3)
 gen byte dep_internet = (PD080 == 2) if inlist(PD080, 1, 2, 3)
 global ITEMS "dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears dep_clothes dep_shoes dep_social dep_leisure dep_pocket dep_internet"
 
-* chronic illness (PH020), missing = 99 (as in 3.1)
-capture drop x_PH020
+* chronic illness (PH020), missing = 99 (as in 3.1); short name chron for khb (long dummy names stop khb)
+capture drop x_PH020 chron
 gen int x_PH020 = PH020
 replace x_PH020 = 99 if missing(x_PH020)
+gen int chron = x_PH020
 
 * years in paid work (PL200), grouped, missing = 9 (as in 3.2)
 capture drop exper
 gen byte exper = 9
-replace exper = 0 if PL200 == 0
-replace exper = 1 if PL200 > 0 & PL200 < 5
+* 0 years merged with 1-4 years: "0 years" has only ~70 cases in the comparison groups and predicts SMSD perfectly
+* in some models (margins then evaluate to missing, run of 14.12.)
+replace exper = 1 if PL200 >= 0 & PL200 < 5
 replace exper = 2 if PL200 >= 5 & PL200 < 10
 replace exper = 3 if PL200 >= 10 & PL200 < 20
 replace exper = 4 if PL200 >= 20 & !missing(PL200)
@@ -114,7 +116,7 @@ global C1 "i.year"
 global C12 "i.year i.age_grp i.sex i.hh_type c.inc_rel i.educ3 i.region i.urban"
 global XSOC "i.year i.age_grp i.sex i.hh_type i.educ3 i.region i.urban"
 global H4 "i.health_bad i.limit"
-global H5 "i.health_bad i.limit i.x_PH020"
+global H5 "i.health_bad i.limit i.chron"
 
 *******************************************************************************************************************************************************************************************
 *** Helper: gap IWP - NEP in pp and in % of the NEP value (delta method), as grp_effect in 2.3 but for any outcome model
@@ -126,7 +128,9 @@ program define gapout
     args cmd yvar ctrl sub label
     quietly svy, subpop(`sub'): `cmd' `yvar' i.smd_grp `ctrl'
     local n = e(N_sub)
-    quietly margins smd_grp, subpop(`sub') vce(unconditional) post
+    tempvar es
+    quietly gen byte `es' = e(sample)
+    quietly margins smd_grp, subpop(`sub' if `es' == 1) vce(unconditional) post
     local r1 = _b[1.smd_grp]
     local r0 = _b[0bn.smd_grp]
     quietly lincom _b[1.smd_grp] - _b[0bn.smd_grp]
@@ -219,8 +223,8 @@ oa_expand $C12, prefix(_a_) sample(s4)
 global XD12 "`r(list)'"
 oa_expand $H4, prefix(_h_) sample(s4)
 global HD4 "`r(list)'"
-oa_expand $H5, prefix(_h5_) sample(s4)
-global HD5 "`r(list)'"
+oa_expand i.chron, prefix(_c_) sample(s4)
+global HD5 "$HD4 `r(list)'"
 
 di _n as result "=== A4a: KHB, health (as Model 4) as only block, X = Model 3 controls: logit scale ==="
 capture noisily khb logit smd smd_grp || $HD4 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) summary disentangle
@@ -231,7 +235,44 @@ capture noisily khb logit smd smd_grp || $HD5 if s4 == 1 [pw=dwt], concomitant($
 di _n as result "=== A4b: probability scale (APE) ==="
 capture noisily khb logit smd smd_grp || $HD5 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) ape
 * Reading: "Conf_Pct" in the summary = share of the gap accounted for by health (logit scale, rescaling-free).
-* Paper: report ONE share (A4 or A2/A3) and its 95% CI (A3 percentile CI).
+* Run of 14.12.: KHB share 31.85 % (A4a) vs. 40.7 % from the naive Model 3 -> 4 comparison (A3a): the difference is the
+* rescaling of the logit scale, not the health measure (chronic illness adds only 1.4 points).
+
+* A5. Bootstrap CI for the KHB share. KHB by hand: reduced model = logit of smd on smd_grp + X + health dummies
+*     residualised on smd_grp and X; full model = logit with the health dummies; share = (b_red - b_full) / b_red.
+*     Check: the observed share must reproduce Conf_Pct of A4a (31.85 %) / A4b.
+capture program drop khbshare
+program define khbshare, rclass
+    args hdum
+    local res ""
+    local j = 0
+    foreach h of local hdum {
+        local ++j
+        capture drop __khbr`j'
+        quietly regress `h' smd_grp $XD12 [pw=dwt] if s4 == 1
+        quietly predict double __khbr`j' if s4 == 1, residuals
+        local res "`res' __khbr`j'"
+    }
+    quietly logit smd smd_grp $XD12 `res' [pw=dwt] if s4 == 1
+    local bred = _b[smd_grp]
+    quietly logit smd smd_grp $XD12 `hdum' [pw=dwt] if s4 == 1
+    local bfull = _b[smd_grp]
+    drop `res'
+    return scalar bred = `bred'
+    return scalar bfull = `bfull'
+    return scalar share = 100 * (`bred' - `bfull') / `bred'
+end
+
+preserve
+keep if s4 == 1
+di _n as result "=== A5a: KHB share, health as in Model 4 (bootstrap, 500 reps) ==="
+bootstrap share=r(share) bred=r(bred) bfull=r(bfull), reps(500) seed(20261214) cluster(hh_cl) nodots: khbshare "$HD4"
+estat bootstrap, percentile
+di _n as result "=== A5b: KHB share, health incl. chronic illness (bootstrap, 500 reps) ==="
+bootstrap share=r(share) bred=r(bred) bfull=r(bfull), reps(500) seed(20261214) cluster(hh_cl) nodots: khbshare "$HD5"
+estat bootstrap, percentile
+restore
+* Paper: report the KHB share (A5) with its percentile CI as THE health share; the naive 40.7 % (A3) only in a note.
 
 *******************************************************************************************************************************************************************************************
 *** PART B: Threshold >= 5 items (MSD) and number of items lacking (open point 8)

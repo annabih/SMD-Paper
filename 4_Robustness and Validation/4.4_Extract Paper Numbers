@@ -1,0 +1,167 @@
+*******************************************************************************************************************************************************************************************
+*** Title: Extract the numbers still missing in the paper draft (state 14.12.2026) into ONE short log
+*** Output contains only aggregated results (means, medians, rates, kappa, estimates from the result files), no microdata.
+*** Parts: 1 EUR values for Figure 1 and Table A5 (open point 1)
+***        2 kappa rebuilt SMSD vs. RX060 by year and SMSD rates 16+ by year for the Eurostat check (open point 4)
+***        3 data checks: corr(dwt, dwt_p), weighted persons without household or register data (open point 5)
+***        4 mediation result sheets from 05_Deprivation_Results.xlsx: paths, items, extensions, type of non-employment,
+***          interactions, and the company car row of T18_ext (open points 6 and Firmenwagen)
+***        5 khb APE rows of the runs MAIN and ROB from Mediation_log.txt (open point 19, panel B)
+***        6 longitudinal result sheets L05, L06, L07 (open point 7)
+*** Input: SILC_All_Years_Adjusted.dta, 05_Deprivation_Results.xlsx, Mediation_log.txt, L05/L06/L07 result files
+*** Output: Paper_Numbers_log.txt (send this file)
+*******************************************************************************************************************************************************************************************
+
+capture log close
+clear all
+set more off
+set varabbrev off
+set linesize 200
+log using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/Paper_Numbers_log.txt", text replace
+
+* Helper: list a sheet of a result file with numbers rounded to 3 decimals; skips quietly if file or sheet is missing
+capture program drop show_sheet
+program define show_sheet
+    args file sheet
+    di _n as result "=================== `sheet' (`file') ==================="
+    capture import excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/`file'", sheet("`sheet'") firstrow clear
+    if _rc != 0 {
+        di as error "not found: `file', sheet `sheet'"
+        exit
+    }
+    quietly ds, has(type numeric)
+    if "`r(varlist)'" != "" format `r(varlist)' %10.3f
+    list, noobs clean abbreviate(14) string(40)
+end
+
+*******************************************************************************************************************************************************************************************
+*** PART 1: EUR values (nominal, equivalised, per month) of the SAME persons before and after transfers (as 2.1)
+*******************************************************************************************************************************************************************************************
+
+use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_All_Years_Adjusted.dta", clear
+keep if inrange(year, 2018, 2024)
+egen long hh_cl = group(year idhh)
+svyset hh_cl [pw=dwt], vce(linearized)
+gen byte s_t1 = !missing(smd_grp)
+gen double inc_pre_eur = pre_disp_hh_income_equ
+gen double inc_post_eur = post_disp_hh_income_equ
+gen double transfer_eur = post_disp_hh_income_equ - pre_disp_hh_income_equ
+
+di _n as result "=================== PART 1: EUR/month, nominal, pooled 2018-2024 (IWP = 1, NEP = 0) ==================="
+foreach v in inc_pre_eur inc_post_eur transfer_eur {
+    quietly svy, subpop(s_t1): regress `v' i.smd_grp
+    local d = _b[1.smd_grp]
+    local se = _se[1.smd_grp]
+    quietly margins smd_grp, subpop(s_t1) vce(unconditional)
+    matrix M = r(b)
+    local m0 = M[1, 1]
+    local m1 = M[1, 2]
+    quietly _pctile `v' [pw=dwt] if s_t1 == 1 & smd_grp == 1, p(50)
+    local p1 = r(r1)
+    quietly _pctile `v' [pw=dwt] if s_t1 == 1 & smd_grp == 0, p(50)
+    local p0 = r(r1)
+    di as text %-14s "`v'" " MEAN IWP " %8.1f `m1' " NEP " %8.1f `m0' " diff " %8.1f `d' " (SE " %5.1f `se' ") rel " %6.1f 100 * (`m1' / `m0' - 1) " %" " | MEDIAN IWP " %8.1f `p1' " NEP " %8.1f `p0' " diff " %8.1f `p1' - `p0' " rel " %6.1f 100 * (`p1' / `p0' - 1) " %"
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART 2: Rebuilt SMSD (smd) vs. RX060 by year (agreement, kappa) and SMSD rate of persons 16+ by year (Eurostat check)
+*******************************************************************************************************************************************************************************************
+
+di _n as result "=================== PART 2: smd vs. RX060 by year (all persons with both values) ==================="
+capture confirm string variable RX060
+if _rc == 0 {
+    replace RX060 = subinstr(RX060, ",", ".", .)
+    destring RX060, replace force
+}
+gen byte rx = (RX060 == 1) if inlist(RX060, 0, 1)
+forvalues y = 2018/2024 {
+    quietly count if year == `y' & !missing(smd, rx)
+    local n = r(N)
+    quietly count if year == `y' & !missing(smd, rx) & smd == rx
+    local agr = 100 * r(N) / `n'
+    quietly kap smd rx if year == `y'
+    di as text "`y': agreement " %6.2f `agr' " %  kappa " %6.3f r(kappa) "  N = " `n'
+}
+di _n as result "--- SMSD rate (rebuilt, %), persons 16+, weighted (RB050), by year: compare with Eurostat ilc_mdsd11 AT, 16+ ---"
+gen double smd100 = 100 * smd
+table year if dag >= 16 [aw=dwt], statistic(mean smd100) nformat(%9.2f mean)
+
+*******************************************************************************************************************************************************************************************
+*** PART 3: Data checks (open point 5)
+*******************************************************************************************************************************************************************************************
+
+di _n as result "=================== PART 3: data checks ==================="
+di as text "--- corr(dwt, dwt_p), persons 18-64 with PB040 ---"
+capture noisily corr dwt dwt_p if inrange(dag, 18, 64) & !missing(dwt_p)
+di as text "--- corr(dwt, dwt_p), comparison groups ---"
+capture noisily corr dwt dwt_p if !missing(smd_grp, dwt_p)
+di as text "--- weighted persons without household data (HY020 missing) and without register data (DB100 missing), by year ---"
+gen byte no_h = (dwt > 0 & !missing(dwt) & missing(HY020))
+capture gen byte no_d = (dwt > 0 & !missing(dwt) & missing(DB100))
+capture noisily table year, statistic(sum no_h) statistic(sum no_d)
+
+*******************************************************************************************************************************************************************************************
+*** PART 4: Mediation result sheets (05_Deprivation_Results.xlsx) and company car (T18_ext)
+*******************************************************************************************************************************************************************************************
+
+show_sheet "05_Deprivation_Results.xlsx" "Med_paths"
+show_sheet "05_Deprivation_Results.xlsx" "Med_items"
+show_sheet "05_Deprivation_Results.xlsx" "Med_ext"
+show_sheet "05_Deprivation_Results.xlsx" "Med_ext_ladder"
+show_sheet "05_Deprivation_Results.xlsx" "Med_interact"
+
+di _n as result "=================== T18_ext: rows of the company car (PY021N) and M1 reference ==================="
+capture import excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("T18_ext") firstrow clear
+if _rc == 0 {
+    gen byte keep_row = 0
+    quietly ds, has(type string)
+    foreach s in `r(varlist)' {
+        quietly replace keep_row = 1 if strpos(lower(`s'), "py021") | strpos(lower(`s'), "firmenwagen") | strpos(lower(`s'), "company car")
+    }
+    quietly ds, has(type numeric)
+    if "`r(varlist)'" != "" format `r(varlist)' %10.3f
+    list if keep_row == 1, noobs clean abbreviate(14) string(40)
+    drop keep_row
+}
+else {
+    di as error "T18_ext not found"
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART 5: Mediation_log.txt (script 3.1), khb APE output of the runs MAIN and ROB (panel B: total gap = "Reduced")
+*******************************************************************************************************************************************************************************************
+
+di _n as result "=================== PART 5: khb APE rows from Mediation_log.txt ==================="
+tempname fh
+capture file open `fh' using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/Mediation_log.txt", read text
+if _rc != 0 {
+    di as error "Mediation_log.txt not found"
+}
+else {
+    local show = 0
+    file read `fh' line
+    while r(eof) == 0 {
+        if (strpos(`"`macval(line)'"', "khb model MAIN") | strpos(`"`macval(line)'"', "khb model ROB")) & strpos(`"`macval(line)'"', "(APE)") local show = 22
+        if `show' > 0 {
+            di as text `"`macval(line)'"'
+            local show = `show' - 1
+        }
+        file read `fh' line
+    }
+    file close `fh'
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART 6: Longitudinal result sheets
+*******************************************************************************************************************************************************************************************
+
+show_sheet "L05_LifeSat_SMSD.xlsx" "results"
+show_sheet "L06_Health_SMSD.xlsx" "traj"
+show_sheet "L06_Health_SMSD.xlsx" "results"
+show_sheet "L07_Mediation.xlsx" "paths"
+show_sheet "L07_Mediation.xlsx" "ladder"
+show_sheet "L07_Mediation.xlsx" "khb"
+show_sheet "L07_Mediation.xlsx" "interact"
+
+di _n as result "=== FERTIG: bitte Paper_Numbers_log.txt schicken ==="
+log close

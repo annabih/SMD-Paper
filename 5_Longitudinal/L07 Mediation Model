@@ -35,6 +35,8 @@
 
 capture log close
 clear all
+* globals survive clear all: drop the ones this script uses so that values from earlier runs cannot leak in
+macro drop XSOC XPRIOR XHEALTH XFV XFV_MAIN M1 M2 M3 M4 M5 MD1 MD2 MD3 MD4 MD5 ALLM BLOCKS_MAIN BLOCKS_ROB
 set more off
 set varabbrev off
 
@@ -148,7 +150,8 @@ global XSOC "i.year i.age_grp i.sex i.hh_type i.educ3 i.region i.urban"
 global XPRIOR "i.state_lag i.act_status_lag"
 global XHEALTH "i.health_bad_lag i.limit_lag i.chronic_lag"
 global M1 "c.inc_rel"
-global M2 ""   // HH070 not in the longitudinal UDB -> no housing cost burden (see header)
+* M2 (housing cost burden) is left empty: HH070 is not in the longitudinal UDB (see header)
+global M2 ""
 global M3 "i.tenure i.cap_inc i.rent_inc"
 global M4 "i.x_OTHW"
 global XFV "$XSOC $XPRIOR $XHEALTH"

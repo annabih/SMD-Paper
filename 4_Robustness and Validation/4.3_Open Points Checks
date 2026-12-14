@@ -1,0 +1,358 @@
+*******************************************************************************************************************************************************************************************
+*** Title: Checks for the open points in the paper draft (state 14.12.2026)
+*** Parts: A health share of the gap: Model 3 (M12) -> Model 4 (M11) on one sample, cluster bootstrap CI, KHB with health
+***          as the only block (open points 2 and 15)
+***        B deprivation threshold >= 5 items (MSD) and number of items lacking (open point 8)
+***        C why Model 4 has 8 observations fewer than Model 3 although health has a missing category (open point 18)
+***        D income position, path a: raw vs. conditional on X (open point 20)
+***        E work experience: years in paid work (PL200, as in 3.2) vs. PL016 (as in 4.2), base and control always on the
+***          same sample (open point 16)
+***        F NEP receiving benefits paid 14x (pensions incl. disability and survivor pensions, section 105 ASVG) vs. only
+***          benefits paid 12x (unemployment benefit, Notstandshilfe, social assistance) - rough check of the
+***          13th/14th salary argument
+***        G panel B of the mediation table (asset proxies): where to read the total gap in Mediation_log.txt (open point 19)
+*** Group: smd_grp (1 = IWP employees, 0 = NEP); outcome smd (SMSD rebuilt from 13 items); variable names as in 2.3 and 3.1
+*** Input: SILC_All_Years_Adjusted.dta (script 1.3) | Output: Open_Points_log.txt
+*** Requires: khb (installed from SSC if missing). Part A3 runs 2 x 500 bootstrap replications (takes a while; reduce reps()
+***   for a first test run)
+*******************************************************************************************************************************************************************************************
+
+capture log close
+clear all
+set more off
+set varabbrev off
+log using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/Open_Points_log.txt", text replace
+
+use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_All_Years_Adjusted.dta", clear
+keep if inrange(year, 2018, 2024)
+egen long hh_cl = group(year idhh)
+svyset hh_cl [pw=dwt], vce(linearized)
+
+capture which khb
+if _rc != 0 ssc install khb
+
+*******************************************************************************************************************************************************************************************
+*** Setup: raw variables, items, health, samples (as in 2.3 / 3.1 / 3.2 / 4.2)
+*******************************************************************************************************************************************************************************************
+
+foreach v in PH020 PL200 PL016 HY060G PY110G HS011 HS021 HS031 HS040 HS050 HS060 HH050 HS110 HD080 PD020 PD030 PD050 PD060 PD070 PD080 {
+    capture confirm variable `v'
+    if _rc != 0 {
+        di as error "`v' not in the dataset"
+        gen double `v' = .
+    }
+    capture confirm string variable `v'
+    if _rc == 0 {
+        replace `v' = subinstr(`v', ",", ".", .)
+        destring `v', replace force
+    }
+}
+* personal benefits: gross version if available, otherwise net (as in 3.1)
+foreach b in PY090 PY130 {
+    local pv_`b' ""
+    foreach s in G N {
+        capture confirm variable `b'`s'
+        if _rc == 0 & "`pv_`b''" == "" local pv_`b' "`b'`s'"
+    }
+    if "`pv_`b''" == "" {
+        di as error "`b'G / `b'N not in the dataset - created as 0"
+        gen double `b'G = 0
+        local pv_`b' "`b'G"
+    }
+    capture confirm string variable `pv_`b''
+    if _rc == 0 {
+        replace `pv_`b'' = subinstr(`pv_`b'', ",", ".", .)
+        destring `pv_`b'', replace force
+    }
+    di as text "`b': using `pv_`b''"
+    global PV_`b' "`pv_`b''"
+}
+
+* 13 SMSD items, rebuilt exactly as in 3.1 (1 = lacking because cannot afford)
+capture drop dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears dep_clothes dep_shoes dep_social dep_leisure dep_pocket dep_internet
+gen byte dep_unexpected = (HS060 == 2) if inlist(HS060, 1, 2)
+gen byte dep_holiday = (HS040 == 2) if inlist(HS040, 1, 2)
+gen byte dep_meal = (HS050 == 2) if inlist(HS050, 1, 2)
+gen byte dep_warm = (HH050 == 2) if inlist(HH050, 1, 2)
+gen byte dep_car = (HS110 == 2) if inlist(HS110, 1, 2, 3)
+gen byte dep_furniture = (HD080 == 2) if inlist(HD080, 1, 2, 3)
+gen byte dep_arrears = (inlist(HS011, 1, 2) | inlist(HS021, 1, 2) | inlist(HS031, 1, 2)) if inlist(HS011, 1, 2, 3) | inlist(HS021, 1, 2, 3) | inlist(HS031, 1, 2, 3)
+gen byte dep_clothes = (PD020 == 2) if inlist(PD020, 1, 2, 3)
+gen byte dep_shoes = (PD030 == 2) if inlist(PD030, 1, 2, 3)
+gen byte dep_social = (PD050 == 2) if inlist(PD050, 1, 2, 3)
+gen byte dep_leisure = (PD060 == 2) if inlist(PD060, 1, 2, 3)
+gen byte dep_pocket = (PD070 == 2) if inlist(PD070, 1, 2, 3)
+gen byte dep_internet = (PD080 == 2) if inlist(PD080, 1, 2, 3)
+global ITEMS "dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears dep_clothes dep_shoes dep_social dep_leisure dep_pocket dep_internet"
+
+* chronic illness (PH020), missing = 99 (as in 3.1)
+capture drop x_PH020
+gen int x_PH020 = PH020
+replace x_PH020 = 99 if missing(x_PH020)
+
+* years in paid work (PL200), grouped, missing = 9 (as in 3.2)
+capture drop exper
+gen byte exper = 9
+replace exper = 0 if PL200 == 0
+replace exper = 1 if PL200 > 0 & PL200 < 5
+replace exper = 2 if PL200 >= 5 & PL200 < 10
+replace exper = 3 if PL200 >= 10 & PL200 < 20
+replace exper = 4 if PL200 >= 20 & !missing(PL200)
+
+* previous work experience (PL016), missing = 99, IWP set to 3 (as in 4.2; PL016 is only asked of non-employed persons)
+capture drop x_PL016
+gen int x_PL016 = PL016
+replace x_PL016 = 99 if missing(x_PL016)
+replace x_PL016 = 3 if smd_grp == 1 & missing(PL016)
+
+* main sample (as in 2.3)
+capture drop s_main
+gen byte s_main = (!missing(smd_grp) & inrange(year, 2018, 2024))
+
+* control lists (c12 = Model 3 / M12 and health blocks as in 2.3 and 3.1)
+global C1 "i.year"
+global C12 "i.year i.age_grp i.sex i.hh_type c.inc_rel i.educ3 i.region i.urban"
+global XSOC "i.year i.age_grp i.sex i.hh_type i.educ3 i.region i.urban"
+global H4 "i.health_bad i.limit"
+global H5 "i.health_bad i.limit i.x_PH020"
+
+*******************************************************************************************************************************************************************************************
+*** Helper: gap IWP - NEP in pp and in % of the NEP value (delta method), as grp_effect in 2.3 but for any outcome model
+*** Usage: gapout <logit|poisson> <outcome> "<controls>" <sample> "<label>"
+*******************************************************************************************************************************************************************************************
+
+capture program drop gapout
+program define gapout
+    args cmd yvar ctrl sub label
+    quietly svy, subpop(`sub'): `cmd' `yvar' i.smd_grp `ctrl'
+    local n = e(N_sub)
+    quietly margins smd_grp, subpop(`sub') vce(unconditional) post
+    local r1 = _b[1.smd_grp]
+    local r0 = _b[0bn.smd_grp]
+    quietly lincom _b[1.smd_grp] - _b[0bn.smd_grp]
+    local pp = r(estimate)
+    local se = r(se)
+    local p = 2 * normal(-abs(`pp' / `se'))
+    quietly nlcom (rel: 100 * (_b[1.smd_grp] / _b[0bn.smd_grp] - 1))
+    tempname rb rV
+    matrix `rb' = r(b)
+    matrix `rV' = r(V)
+    local rel = `rb'[1, 1]
+    local rs = sqrt(`rV'[1, 1])
+    if "`cmd'" == "logit" {
+        di as text %-48s "`label'" " IWP " %6.2f 100*`r1' "% NEP " %6.2f 100*`r0' "% | " %8.3f 100*`pp' " pp (SE " %4.2f 100*`se' ") | " %6.1f `rel' " % (SE " %4.1f `rs' ") | p=" %5.3f `p' " | N=" `n'
+    }
+    else {
+        di as text %-48s "`label'" " IWP " %6.3f `r1' " NEP " %6.3f `r0' " | " %7.3f `pp' " (SE " %5.3f `se' ") | " %6.1f `rel' " % (SE " %4.1f `rs' ") | p=" %5.3f `p' " | N=" `n'
+    }
+end
+
+*******************************************************************************************************************************************************************************************
+*** PART A: Health share of the gap (open points 2 and 15)
+*******************************************************************************************************************************************************************************************
+
+* A1. One sample for all models: Model 4 incl. chronic illness, perfectly predicted observations dropped once
+capture drop s4
+quietly logit smd i.smd_grp $C12 $H5 [pw=dwt] if s_main == 1
+gen byte s4 = e(sample)
+di _n as result "--- A1: sample (s4) vs. main sample ---"
+tab smd_grp s4 if s_main == 1 & !missing(smd), missing
+
+* A2. Exact point estimates on the same sample (3 decimals: also settles the rounding -6.747 vs. -6.8)
+di _n as result "=== A2: Model 3 vs. Model 4 on one sample ==="
+gapout logit smd "$C12" s_main "Model 3 (M12), main sample"
+gapout logit smd "$C12" s4 "Model 3 (M12), sample s4"
+gapout logit smd "$C12 $H4" s4 "Model 4 (M11): health as in the paper"
+gapout logit smd "$C12 $H5" s4 "Model 4 + chronic illness (as mediation)"
+
+* A3. Cluster bootstrap (household) of the health share 1 - gap(M4) / gap(M3), AME scale
+capture program drop hshare
+program define hshare, rclass
+    args hset
+    quietly logit smd i.smd_grp $C12 [pw=dwt] if s4 == 1
+    quietly margins smd_grp, nose
+    tempname m3 m4
+    matrix `m3' = r(b)
+    quietly logit smd i.smd_grp $C12 `hset' [pw=dwt] if s4 == 1
+    quietly margins smd_grp, nose
+    matrix `m4' = r(b)
+    return scalar d3 = 100 * (`m3'[1, 2] - `m3'[1, 1])
+    return scalar d4 = 100 * (`m4'[1, 2] - `m4'[1, 1])
+    return scalar share = 100 * (1 - (`m4'[1, 2] - `m4'[1, 1]) / (`m3'[1, 2] - `m3'[1, 1]))
+end
+
+preserve
+keep if s4 == 1
+di _n as result "=== A3a: health share, health as in Model 4 (bootstrap, 500 reps) ==="
+bootstrap share=r(share) d3=r(d3) d4=r(d4), reps(500) seed(20261214) cluster(hh_cl) nodots: hshare "$H4"
+estat bootstrap, percentile
+di _n as result "=== A3b: health share, health incl. chronic illness (bootstrap, 500 reps) ==="
+bootstrap share=r(share) d3=r(d3) d4=r(d4), reps(500) seed(20261214) cluster(hh_cl) nodots: hshare "$H5"
+estat bootstrap, percentile
+restore
+
+* A4. KHB with health as the only block and income position in X (logic of Model 3 -> 4, scale-consistent)
+* khb needs 0/1 dummies (as med_expand in 3.1); lowest category = reference
+capture program drop oa_expand
+program define oa_expand, rclass
+    syntax anything(name=vlist), prefix(name) sample(varname)
+    local out ""
+    foreach t of local vlist {
+        if substr("`t'", 1, 2) == "i." {
+            local v = substr("`t'", 3, .)
+            capture drop `prefix'`v'_*
+            quietly tab `v' if `sample' == 1, gen(`prefix'`v'_)
+            drop `prefix'`v'_1
+            foreach d of varlist `prefix'`v'_* {
+                quietly summarize `d' if `sample' == 1
+                if r(sd) > 0 & r(sd) < . local out "`out' `d'"
+            }
+        }
+        else {
+            local v = subinstr("`t'", "c.", "", 1)
+            local out "`out' `v'"
+        }
+    }
+    return local list "`out'"
+end
+oa_expand $C12, prefix(_a_) sample(s4)
+global XD12 "`r(list)'"
+oa_expand $H4, prefix(_h_) sample(s4)
+global HD4 "`r(list)'"
+oa_expand $H5, prefix(_h5_) sample(s4)
+global HD5 "`r(list)'"
+
+di _n as result "=== A4a: KHB, health (as Model 4) as only block, X = Model 3 controls: logit scale ==="
+capture noisily khb logit smd smd_grp || $HD4 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) summary disentangle
+di _n as result "=== A4a: probability scale (APE) ==="
+capture noisily khb logit smd smd_grp || $HD4 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) ape
+di _n as result "=== A4b: KHB, health incl. chronic illness as only block: logit scale ==="
+capture noisily khb logit smd smd_grp || $HD5 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) summary disentangle
+di _n as result "=== A4b: probability scale (APE) ==="
+capture noisily khb logit smd smd_grp || $HD5 if s4 == 1 [pw=dwt], concomitant($XD12) vce(cluster hh_cl) ape
+* Reading: "Conf_Pct" in the summary = share of the gap accounted for by health (logit scale, rescaling-free).
+* Paper: report ONE share (A4 or A2/A3) and its 95% CI (A3 percentile CI).
+
+*******************************************************************************************************************************************************************************************
+*** PART B: Threshold >= 5 items (MSD) and number of items lacking (open point 8)
+*******************************************************************************************************************************************************************************************
+
+capture drop dep_n dep_valid msd5 chk7 sB
+egen dep_n = rowtotal($ITEMS)
+egen dep_valid = rownonmiss($ITEMS)
+replace dep_n = . if dep_valid < 13
+gen byte msd5 = (dep_n >= 5) if !missing(dep_n)
+gen byte chk7 = (dep_n >= 7) if !missing(dep_n)
+di _n as result "--- B0: check, >= 7 items must reproduce smd exactly ---"
+tab chk7 smd if s_main == 1, missing
+gen byte sB = (s4 == 1 & !missing(dep_n))
+
+di _n as result "=== B1: MSD (>= 5 of 13 items) ==="
+gapout logit msd5 "$C1" sB "Model 1"
+gapout logit msd5 "i.year c.inc_rel" sB "Model 2"
+gapout logit msd5 "$C12" sB "Model 3"
+gapout logit msd5 "$C12 $H4" sB "Model 4"
+di _n as result "=== B2: SMSD (>= 7) on the same sample, for comparison ==="
+gapout logit smd "$C1" sB "Model 1"
+gapout logit smd "$C12" sB "Model 3"
+gapout logit smd "$C12 $H4" sB "Model 4"
+di _n as result "=== B3: number of items lacking (0-13), Poisson: difference in mean number of items ==="
+gapout poisson dep_n "$C1" sB "Model 1"
+gapout poisson dep_n "$C12" sB "Model 3"
+gapout poisson dep_n "$C12 $H4" sB "Model 4"
+di _n as result "--- B4: distribution of the number of items lacking by group (weighted, column %) ---"
+svy, subpop(sB): tabulate dep_n smd_grp, column percent format(%5.1f)
+
+*******************************************************************************************************************************************************************************************
+*** PART C: Why Model 4 has fewer observations than Model 3 (open point 18)
+*** Health has a missing category (9) in 1.2, so missing health cannot drop cases. Candidate: logit drops observations in
+*** categories that predict the outcome perfectly (e.g. a health category without any SMSD case).
+*******************************************************************************************************************************************************************************************
+
+capture drop s_m3 s_m4
+quietly logit smd i.smd_grp $C12 [pw=dwt] if s_main == 1
+gen byte s_m3 = e(sample)
+quietly logit smd i.smd_grp $C12 $H4 [pw=dwt] if s_main == 1
+gen byte s_m4 = e(sample)
+di _n as result "--- C: observations in Model 3 but not in Model 4 ---"
+count if s_m3 == 1 & s_m4 == 0
+tab health_bad limit if s_m3 == 1 & s_m4 == 0, missing
+tab health_bad smd if s_m3 == 1, missing
+tab limit smd if s_m3 == 1, missing
+* If the dropped cases are in a category with no SMSD case (typically health = 9 "missing"): the note of Table fullmodels
+* ("missing health as separate category") is correct, but add "observations in categories that perfectly predict the
+* outcome are dropped (8 cases)".
+
+*******************************************************************************************************************************************************************************************
+*** PART D: Income position, path a (open point 20). Mediation sample as in 3.1 needs hc_share and x_OTHW; here the
+*** a-path is shown on s4 and, if s_med is provided, on the mediation sample. Text says 3.3 points, Table med_desc 2.1.
+*******************************************************************************************************************************************************************************************
+
+di _n as result "=== D1: raw difference in income position (IWP - NEP), sample s4 ==="
+svy, subpop(s4): regress inc_rel i.smd_grp
+di _n as result "=== D2: conditional on X (socio-demographics and health incl. chronic illness, as in the mediation model) ==="
+svy, subpop(s4): regress inc_rel i.smd_grp $XSOC $H5
+* -> Compare with the a-path of M1 in Mediation_log.txt (Part C, run MAIN). If 3.3 is the conditional a-path, write
+*    "conditional on X" in the text; the 2.1 in Table med_desc is the raw difference.
+
+*******************************************************************************************************************************************************************************************
+*** PART E: Work experience (open point 16)
+*** 4.2: PL016 (previous work experience) widens the gap; 3.2: years in paid work (PL200) narrow it by one sixth.
+*** PL016 is only asked of non-employed persons, IWP are set to 3. Controlling for it compares IWP only with NEP who have
+*** work experience; NEP without experience are mostly students with low SMSD, so the gap widens. PL200 is asked of all.
+*******************************************************************************************************************************************************************************************
+
+di _n as result "--- E0: PL016 and PL200 by group (unweighted) ---"
+tab x_PL016 smd_grp if s4 == 1, missing
+tab exper smd_grp if s4 == 1, missing
+tab x_PL016 act_status if s4 == 1 & smd_grp == 0, missing
+
+di _n as result "=== E1: Model 1 and Model 1 + control ==="
+gapout logit smd "$C1" s4 "Model 1"
+gapout logit smd "$C1 i.x_PL016" s4 "Model 1 + PL016 (as 4.2)"
+gapout logit smd "$C1 i.exper" s4 "Model 1 + years in paid work (PL200)"
+di _n as result "=== E2: Model 3 and Model 3 + control ==="
+gapout logit smd "$C12" s4 "Model 3"
+gapout logit smd "$C12 i.x_PL016" s4 "Model 3 + PL016"
+gapout logit smd "$C12 i.exper" s4 "Model 3 + years in paid work"
+di _n as result "=== E3: X of the mediation model (health incl. chronic illness) and X + control ==="
+gapout logit smd "$XSOC $H5" s4 "X (start of mediation)"
+gapout logit smd "$XSOC $H5 i.x_PL016" s4 "X + PL016"
+gapout logit smd "$XSOC $H5 i.exper" s4 "X + years in paid work"
+di _n as result "=== E4: years in paid work only where PL200 is not missing (3.2: missing for ~30% of NEP) ==="
+capture drop sE
+gen byte sE = (s4 == 1 & exper != 9)
+gapout logit smd "$XSOC $H5" sE "X, PL200 non-missing"
+gapout logit smd "$XSOC $H5 i.exper" sE "X + years in paid work, PL200 non-missing"
+
+*******************************************************************************************************************************************************************************************
+*** PART F: NEP with benefits paid 14x vs. 12x (13th/14th salary argument)
+*** 14x: pensions from the pension insurance incl. disability and survivor pensions (PY130, PY110; section 105 ASVG)
+*** 12x: unemployment benefit / Notstandshilfe (PY090) and social assistance (HY060G, household)
+*** Rough check only: disability benefits go with poor health, hence health is controlled; small groups.
+*******************************************************************************************************************************************************************************************
+
+capture drop pay14 pay12 sF
+gen byte pay14 = (($PV_PY130 > 0 & !missing($PV_PY130)) | (PY110G > 0 & !missing(PY110G)))
+gen byte pay12 = (pay14 == 0 & (($PV_PY090 > 0 & !missing($PV_PY090)) | (HY060G > 0 & !missing(HY060G))))
+gen byte sF = (s4 == 1 & smd_grp == 0 & (pay14 == 1 | pay12 == 1))
+di _n as result "--- F0: NEP by type of benefit (unweighted) ---"
+tab pay14 pay12 if s4 == 1 & smd_grp == 0, missing
+tab act_status pay14 if sF == 1, missing
+di _n as result "=== F1: SMSD among NEP, 14x vs. 12x, controls as Model 3 ==="
+svy, subpop(sF): logit smd i.pay14 $C12
+margins pay14, subpop(sF) vce(unconditional)
+di _n as result "=== F2: + health incl. chronic illness ==="
+svy, subpop(sF): logit smd i.pay14 $C12 $H5
+margins pay14, subpop(sF) vce(unconditional)
+* -> If NEP with 14x-paid benefits are not less often deprived at equal health and income, the timing argument loses
+*    support; report as a hint only.
+
+*******************************************************************************************************************************************************************************************
+*** PART G: Panel B of the mediation table (open point 19) - no new computation needed
+*** In Mediation_log.txt (script 3.1), Part G: "khb model ROB ... probability scale (APE)": the row "Reduced" is the total
+*** gap c, "Full" the direct gap c'. Panel B / Table med_khb (c) currently shows total -3.90 pp (-26.6 %), identical to the
+*** direct gap of MAIN. Enter the "Reduced" APE of ROB there.
+*******************************************************************************************************************************************************************************************
+
+log close

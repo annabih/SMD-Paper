@@ -1,0 +1,603 @@
+*******************************************************************************************************************************************************************************************
+*** Title: L08 Twins over four years - equal in t0, then one of the two loses / finds a job between t1 and t3
+*** Idea: two persons with the same starting position in t0. Between t1 and t3 one of them changes the employment status, the
+***   other one keeps it. How does deprivation develop afterwards? Starting deprivation is equal, so this is about the CHANGE and
+***   not about the level (the cross-sectional script 4.5 compares levels).
+*** Two designs, depending on the starting position:
+***   L job loss   : start = employee >= 7 months in t0. Event = first wave t1-t3 with < 7 months worked, of which the non-working
+***                  months are mostly unemployment (calendar code 5). Twin = works >= 7 months in all four waves.
+***                  Persons who leave work for another reason (education, care, retirement, illness) are in neither group.
+***   F job finding: start = not working >= 7 months in t0 (no old-age benefits). Event = first wave t1-t3 with >= 7 months as
+***                  employee. Twin = does not work >= 7 months in any of the four waves. New self-employed: in neither group.
+*** Three populations (income position in t0): poor = below the poverty threshold (population of the paper, few cases);
+***   lowinc = below the median income; all = everybody 18-64. The twins always have the same poverty status in t0.
+*** Windows: each release contributes persons observed in all of its last four years: t0 = release - 3, ..., t3 = release;
+***   releases 2021-2023 (t0 = 2018-2020), and 2024 (t0 = 2021) as soon as AT_LONG/2024 is in the folder and L01 / L02 were
+***   rerun. Weight RB064. Aged 18-64 in all four waves.
+*** Timing: months worked in wave t refer to the calendar year before the interview, deprivation to the interview in t.
+***
+*** HOW THE TWINS ARE FOUND (all characteristics measured in t0, i.e. before the event)
+***   exact    : release (same calendar years) | poverty status in t0 | F: main activity in t0 (unemployed, education, unable to
+***              work, other) | sex (L: lowinc, all) | age group (L: all); never from the same household
+***   nearest  : number of differing characteristics (sex, age group, household type, education, region, urbanisation, health,
+***              limitation, years in paid work, as far as not exact)
+***              + |difference in household deprivation items| / 0.5 (one item counts as much as two characteristics)
+***              + |difference in income position| / 20 (points of the threshold, capped at 300) + |age| / 5 + |months worked| / 3
+***   methods  : twin1 = one twin | twin3 = three nearest twins | eb = entropy balancing (all persons who keep their status are
+***              reweighted to the means of those with the event); eb is the main version, as in 4.5
+*** Outcomes:
+***   hhdep : number of the 7 household SMSD items lacking (0-7); valid in all waves -> change since t0 (difference-in-differences)
+***   smd   : SMSD (13 items). Until 2020 the personal items are released only for the final year of a release; persons who are
+***           followed for four years therefore have no SMSD in t0 for t0 = 2018-2020. SMSD is compared as LEVEL after the event
+***           (twins have the same number of household items in t0); the change (did) is only possible from release 2024 on
+***   arop, inc (income position), mwork (months worked): what else changes with the event (mwork = check of the event)
+*** Time relative to the event: pre = last wave before the event (event in t2 or t3; change since t0, should be ~0),
+***   e0 = wave of the event, e1 / e2 = one / two waves later, post = mean of all waves from the event on (main result)
+*** Standard errors clustered by household (t0). Results need at least 10 persons with the event.
+*** Reading: the twins keep their status in all four waves, which is known only afterwards; unobserved changes that cause both the
+***   event and deprivation (e.g. a new illness) are not excluded. Stronger than the cross-section, still not an experiment.
+*** Tested with synthetic panel data (Python, 15.12.2026): no effect is found where none exists, a built-in effect is recovered.
+*** Input: SILC_Long_Prepared.dta (L02) | Output: L08_Twins_log.txt, L08_Twins.xlsx (sheets n, results, traj, balance)
+*******************************************************************************************************************************************************************************************
+
+capture log close
+clear all
+set more off
+set varabbrev off
+set linesize 180
+log using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins_log.txt", text replace
+
+use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_Long_Prepared.dta", clear
+
+*******************************************************************************************************************************************************************************************
+*** PART A: Setup - calendar, deprivation, four-year windows, one row per person
+*******************************************************************************************************************************************************************************************
+
+* Non-working months by type (PL211A-L: 5 unemployed, 6 education, 7 retired, 8 unable to work, 9 military, 10 domestic, 11 other)
+foreach x in unemp educa unabl other {
+    gen byte mo_`x' = 0
+}
+foreach m in A B C D E F G H I J K L {
+    replace mo_unemp = mo_unemp + (PL211`m' == 5)
+    replace mo_educa = mo_educa + (PL211`m' == 6)
+    replace mo_unabl = mo_unabl + (PL211`m' == 8)
+    replace mo_other = mo_other + inlist(PL211`m', 7, 9, 10, 11)
+}
+egen mo_max = rowmax(mo_unemp mo_educa mo_unabl mo_other)
+gen byte nwact = .
+replace nwact = 4 if mo_max > 0 & mo_other == mo_max
+replace nwact = 3 if mo_max > 0 & mo_unabl == mo_max
+replace nwact = 2 if mo_max > 0 & mo_educa == mo_max
+replace nwact = 1 if mo_max > 0 & mo_unemp == mo_max
+label define nwactlbl 1 "Unemployed" 2 "Education" 3 "Unable to work" 4 "Domestic/retired/other"
+label values nwact nwactlbl
+
+* Household deprivation: 7 of the 13 SMSD items, valid in all waves
+egen hhdep = rowtotal(dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears)
+egen hhdep_v = rownonmiss(dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears)
+replace hhdep = . if hhdep_v < 7
+
+* Years in paid work (PL200), grouped, missing = 9 (as in 4.5)
+capture confirm variable PL200
+if _rc != 0 {
+    gen double PL200 = .
+}
+capture confirm string variable PL200
+if _rc == 0 {
+    replace PL200 = subinstr(PL200, ",", ".", .)
+    destring PL200, replace force
+}
+gen byte exper = 9
+replace exper = 1 if PL200 >= 0 & PL200 < 5
+replace exper = 2 if PL200 >= 5 & PL200 < 10
+replace exper = 3 if PL200 >= 10 & PL200 < 20
+replace exper = 4 if PL200 >= 20 & !missing(PL200)
+
+* Four-year windows
+gen byte t = year - release + 3
+keep if inrange(t, 0, 3) & release >= 2021
+bysort release pid: egen double w4 = max(cond(t == 3, RB064, .))
+bysort release pid: gen byte n_t = _N
+keep if n_t == 4 & w4 > 0 & !missing(w4)
+
+di _n as result "--- A1: valid SMSD and valid household items by release and wave (persons 18-64, count) ---"
+table release t if inrange(dag, 18, 64), statistic(count smd) statistic(count hhdep)
+
+* Short names, percent scale for 0/1 outcomes, one row per person
+rename arop_post_rel arop
+rename inc_rel inc
+rename months_worked mwork
+rename any_worker anyw
+rename employed empl
+rename educ3 educ
+gen double smdp = 100 * smd
+gen double aropp = 100 * arop
+keep release pid t w4 idhh hhdep smdp arop aropp inc mwork anyw empl oldage_ben nwact dag age_grp sex hh_type educ region urban health_bad limit exper
+reshape wide idhh hhdep smdp arop aropp inc mwork anyw empl oldage_ben nwact dag age_grp sex hh_type educ region urban health_bad limit exper, i(release pid) j(t)
+gen long rid = _n
+egen long cl = group(release idhh0)
+gen double inc0c = min(inc0, 300) if !missing(inc0)
+
+* Persons aged 18-64 in all four waves with months worked in all waves, starting deprivation and income position in t0
+gen byte s_base = (dag0 >= 18 & dag3 <= 64 & !missing(dag0, dag3, anyw0, anyw1, anyw2, anyw3, hhdep0, inc0, arop0) & oldage_ben0 == 0)
+tab release s_base
+
+*******************************************************************************************************************************************************************************************
+*** PART B: Events and populations
+*******************************************************************************************************************************************************************************************
+
+* L: first wave with < 7 months worked
+gen byte ev_L = .
+replace ev_L = 3 if anyw3 == 0
+replace ev_L = 2 if anyw2 == 0
+replace ev_L = 1 if anyw1 == 0
+gen byte act_L = .
+forvalues k = 1/3 {
+    replace act_L = nwact`k' if ev_L == `k'
+}
+gen byte tr_L = .
+replace tr_L = 0 if s_base == 1 & empl0 == 1 & anyw1 == 1 & anyw2 == 1 & anyw3 == 1
+replace tr_L = 1 if s_base == 1 & empl0 == 1 & !missing(ev_L) & act_L == 1
+replace ev_L = . if tr_L != 1
+
+* F: first wave with >= 7 months as employee
+gen byte ev_F = .
+replace ev_F = 3 if empl3 == 1
+replace ev_F = 2 if empl2 == 1
+replace ev_F = 1 if empl1 == 1
+gen byte tr_F = .
+replace tr_F = 0 if s_base == 1 & anyw0 == 0 & anyw1 == 0 & anyw2 == 0 & anyw3 == 0
+replace tr_F = 1 if s_base == 1 & anyw0 == 0 & !missing(ev_F)
+replace ev_F = . if tr_F != 1
+
+di _n as result "--- B1: Starting position and what happens until t3 (unweighted) ---"
+di as text "Employees in t0 (L): total, stays in work, becomes unemployed, other exit"
+count if s_base == 1 & empl0 == 1
+count if tr_L == 0
+count if tr_L == 1
+count if s_base == 1 & empl0 == 1 & missing(tr_L)
+di as text "Not working in t0 (F): total, stays without work, finds a job, other (self-employed)"
+count if s_base == 1 & anyw0 == 0
+count if tr_F == 0
+count if tr_F == 1
+count if s_base == 1 & anyw0 == 0 & missing(tr_F)
+di _n as result "--- B2: Wave of the event by poverty status in t0 (unweighted) ---"
+tab ev_L arop0
+tab ev_F arop0
+tab nwact0 tr_F if s_base == 1, missing
+
+* Variable sets: EX exact, CAT / CON in the distance, SCA = difference that counts as one characteristic, EBC = categorical
+* variables of the entropy balancing (fewer for the poor because of the small number of cases); CON is balanced in all sets
+global CON "hhdep0 inc0c dag0 mwork0"
+global SCA "0.5 20 5 3"
+global EX_L_poor "release"
+global CAT_L_poor "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_L_poor "release sex0 educ0"
+global EX_L_lowinc "release arop0 sex0"
+global CAT_L_lowinc "age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_L_lowinc "release arop0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0"
+global EX_L_all "release arop0 sex0 age_grp0"
+global CAT_L_all "hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_L_all "release arop0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0"
+global EX_F_poor "release nwact0"
+global CAT_F_poor "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_F_poor "release nwact0 sex0 educ0"
+global EX_F_lowinc "release arop0 nwact0"
+global CAT_F_lowinc "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_F_lowinc "release arop0 nwact0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0"
+global EX_F_all "release arop0 nwact0"
+global CAT_F_all "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 exper0"
+global EBC_F_all "release arop0 nwact0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0"
+global LBL_L "Job loss (becomes unemployed)"
+global LBL_F "Job finding (becomes employee)"
+
+*******************************************************************************************************************************************************************************************
+*** PART C: Programs
+*******************************************************************************************************************************************************************************************
+
+* C1. Twin search (Mata, as in 4.5). Because twins must be compared in the same wave as the event, the weight of a twin is stored
+*     separately for events in t1, t2 and t3 (three weight variables). C2. Entropy balancing (Mata, as in 4.5).
+capture mata: mata drop tl_match()
+capture mata: mata drop tl_ebobj()
+capture mata: mata drop tl_eb()
+
+mata:
+void tl_match(string scalar grpv, string scalar evv, string scalar wgtv, string scalar hhv, string scalar cellv, string scalar catv, string scalar convars, string scalar scav, real scalar k, string scalar touse, string scalar outw)
+{
+    real colvector g, ev, w, hh, cell, i0, i1, cell0, hh0, cand, mis, d, ds, sel, pick
+    real matrix C, X, C0, X0, M
+    real scalar r, i, m, cut, e
+
+    g = st_data(., grpv, touse)
+    ev = st_data(., evv, touse)
+    w = st_data(., wgtv, touse)
+    hh = st_data(., hhv, touse)
+    cell = st_data(., cellv, touse)
+    C = st_data(., tokens(catv), touse)
+    X = st_data(., tokens(convars), touse) :/ strtoreal(tokens(scav))
+
+    i0 = selectindex(g :== 0)
+    i1 = selectindex(g :== 1)
+    cell0 = cell[i0]
+    hh0 = hh[i0]
+    C0 = C[i0, .]
+    X0 = X[i0, .]
+    M = J(rows(g), 3, 0)
+
+    for (r = 1; r <= rows(i1); r++) {
+        i = i1[r]
+        e = ev[i]
+        cand = selectindex((cell0 :== cell[i]) :& (hh0 :!= hh[i]))
+        if (length(cand) > 0) {
+            mis = rowsum(C0[cand, .] :!= C[i, .])
+            d = mis + rowsum(abs(X0[cand, .] :- X[i, .]))
+            if (rows(d) > k) {
+                ds = sort(d, 1)
+                cut = ds[k]
+            }
+            else {
+                cut = max(d)
+            }
+            sel = selectindex(d :<= (cut + 1e-9))
+            m = length(sel)
+            pick = i0[cand[sel]]
+            M[pick, e] = M[pick, e] :+ (w[i] / m)
+            M[i, e] = w[i]
+        }
+    }
+    st_store(., tokens(outw), touse, M)
+}
+
+real scalar tl_ebobj(real colvector lam, real matrix Z, real colvector q)
+{
+    real colvector v
+    real scalar mx
+
+    v = Z * lam
+    mx = max(v)
+    return(mx + ln(sum(q :* exp(v :- mx))))
+}
+
+void tl_eb(string scalar grpv, string scalar wgtv, string scalar xv, string scalar touse, string scalar outw)
+{
+    real colvector g, w, i0, i1, w1, q, lam, v, p, gr, stp, mw
+    real matrix X, Z, H
+    real rowvector m1, m0, s0
+    real scalar it, ok, t, f0, mg
+
+    g = st_data(., grpv, touse)
+    w = st_data(., wgtv, touse)
+    X = st_data(., tokens(xv), touse)
+    i0 = selectindex(g :== 0)
+    i1 = selectindex(g :== 1)
+    w1 = w[i1]
+    q = w[i0] / sum(w[i0])
+    m1 = mean(X[i1, .], w1)
+    m0 = mean(X[i0, .], w[i0])
+    s0 = sqrt(colsum(q :* ((X[i0, .] :- m0) :^ 2)))
+    s0 = s0 :+ (s0 :< 1e-10)
+    Z = (X[i0, .] :- m1) :/ s0
+
+    lam = J(cols(Z), 1, 0)
+    ok = 0
+    for (it = 1; it <= 200; it++) {
+        v = Z * lam
+        p = q :* exp(v :- max(v))
+        p = p / sum(p)
+        gr = cross(Z, p)
+        mg = max(abs(gr))
+        if (mg < 1e-8) {
+            ok = 1
+            break
+        }
+        H = cross(Z, p, Z) - gr * gr'
+        stp = invsym(makesymmetric(H)) * gr
+        f0 = tl_ebobj(lam, Z, q)
+        t = 1
+        while (tl_ebobj(lam - t * stp, Z, q) > f0 + 1e-12 & t > 1e-8) {
+            t = t / 2
+        }
+        lam = lam - t * stp
+    }
+
+    mw = J(rows(g), 1, 0)
+    mw[i1] = w1
+    mw[i0] = p * sum(w1)
+    st_store(., outw, touse, mw)
+    st_numscalar("tl_ok", ok)
+    st_numscalar("tl_mg", mg)
+}
+end
+
+* C3. Balance in t0: standardised differences (event - twins) over all variables of the comparison
+*     Usage: tl_bal <design> <population> <method> "<categorical variables>"; uses tr, w4, s_d and the weights mw1-mw3
+capture program drop tl_bal
+program define tl_bal
+    args des pop met cats
+    capture drop tb_w
+    quietly gen double tb_w = mw1 + mw2 + mw3
+    local nv = 0
+    local sum = 0
+    local mx = 0
+    local big = 0
+    foreach v in `cats' $CON {
+        local iscon = (strpos(" $CON ", " `v' ") > 0)
+        if `iscon' == 1 {
+            local lv "0"
+        }
+        else {
+            quietly levelsof `v' if s_d == 1, local(lv)
+        }
+        foreach l of local lv {
+            capture drop tb_x
+            if `iscon' == 1 {
+                quietly gen double tb_x = `v'
+            }
+            else {
+                quietly gen double tb_x = (`v' == `l')
+            }
+            quietly summarize tb_x [aw=w4] if s_d == 1 & tr == 1
+            local v1 = r(Var)
+            quietly summarize tb_x [aw=w4] if s_d == 1 & tr == 0
+            local v0 = r(Var)
+            quietly summarize tb_x [aw=tb_w] if tb_w > 0 & !missing(tb_w) & tr == 1
+            local a1 = r(mean)
+            quietly summarize tb_x [aw=tb_w] if tb_w > 0 & !missing(tb_w) & tr == 0
+            local a0 = r(mean)
+            local d = (`a1' - `a0') / sqrt((`v1' + `v0') / 2)
+            if !missing(`d') {
+                local ++nv
+                local sum = `sum' + abs(`d')
+                local mx = max(`mx', abs(`d'))
+                if abs(`d') > 0.1 local ++big
+            }
+            if `iscon' == 1 local d_`v' = `d'
+        }
+    }
+    post tl_balp ("`des'") ("`pop'") ("`met'") (`nv') (`sum' / `nv') (`mx') (`big') (`d_hhdep0') (`d_inc0c') (`d_dag0')
+end
+
+* C4. Estimation: persons are stacked by wave of the event (t1, t2, t3); twins enter with the weight of the event they are matched to
+*     Usage: tl_est <design> <population> <method>
+capture program drop tl_est
+program define tl_est
+    args des pop met
+    preserve
+    quietly keep if s_d == 1 & !missing(mw1, mw2, mw3) & mw1 + mw2 + mw3 > 0
+    quietly expand 3
+    quietly bysort rid: gen byte es = _n
+    quietly gen double w = cond(es == 1, mw1, cond(es == 2, mw2, mw3))
+    quietly keep if w > 0
+    foreach y in hhdep smdp aropp inc mwork {
+        * levels by calendar wave
+        forvalues k = 0/3 {
+            foreach g in 1 0 {
+                quietly summarize `y'`k' [aw=w] if tr == `g'
+                local n`g' = r(N)
+                local m`g' = .
+                if r(N) > 0 local m`g' = r(mean)
+            }
+            post tl_traj ("`des'") ("`pop'") ("`met'") ("`y'") (`k') (`n1') (`n0') (`m1') (`m0') (`m1' - `m0')
+        }
+        * relative to the event
+        quietly egen double yp1 = rowmean(`y'1 `y'2 `y'3)
+        quietly egen double yp2 = rowmean(`y'2 `y'3)
+        foreach p in pre e0 e1 e2 post {
+            capture drop yy
+            quietly gen double yy = .
+            if "`p'" == "pre" {
+                quietly replace yy = `y'1 if es == 2
+                quietly replace yy = `y'2 if es == 3
+            }
+            if "`p'" == "e0" {
+                quietly replace yy = `y'1 if es == 1
+                quietly replace yy = `y'2 if es == 2
+                quietly replace yy = `y'3 if es == 3
+            }
+            if "`p'" == "e1" {
+                quietly replace yy = `y'2 if es == 1
+                quietly replace yy = `y'3 if es == 2
+            }
+            if "`p'" == "e2" {
+                quietly replace yy = `y'3 if es == 1
+            }
+            if "`p'" == "post" {
+                quietly replace yy = yp1 if es == 1
+                quietly replace yy = yp2 if es == 2
+                quietly replace yy = `y'3 if es == 3
+            }
+            foreach ty in did level {
+                if "`ty'" == "did" | "`y'" == "smdp" {
+                    capture drop dd
+                    quietly gen double dd = yy
+                    if "`ty'" == "did" quietly replace dd = yy - `y'0
+                    quietly count if tr == 1 & !missing(dd)
+                    local nt = r(N)
+                    quietly count if tr == 0 & !missing(dd)
+                    local nc = r(N)
+                    local rc = 1
+                    if `nt' >= 10 & `nc' >= 10 {
+                        capture regress dd tr [pw=w], vce(cluster cl)
+                        local rc = _rc
+                    }
+                    if `rc' == 0 {
+                        local b = _b[tr]
+                        local se = _se[tr]
+                        local pv = 2 * ttail(e(df_r), abs(`b' / `se'))
+                        quietly summarize yy [aw=w] if tr == 1 & !missing(dd)
+                        local y1 = r(mean)
+                        post tl_res ("`des'") ("`pop'") ("`met'") ("`y'") ("`ty'") ("`p'") (`nt') (`nc') (`y1') (`y1' - `b') (`b') (`se') (`pv') (100 * `b' / (`y1' - `b'))
+                    }
+                    else {
+                        post tl_res ("`des'") ("`pop'") ("`met'") ("`y'") ("`ty'") ("`p'") (`nt') (`nc') (.) (.) (.) (.) (.) (.)
+                    }
+                }
+            }
+        }
+        quietly drop yp1 yp2
+    }
+    restore
+end
+
+*******************************************************************************************************************************************************************************************
+*** PART D: Matching and estimation by design and population
+*******************************************************************************************************************************************************************************************
+
+tempfile f_n f_res f_traj f_bal
+postfile tl_npost str1 design str6 pop double(n_start n_event n_t1 n_t2 n_t3 n_stay n_other) using `f_n', replace
+postfile tl_res str1 design str6 pop str9 method str6 outcome str5 type str4 time double(n_event n_twin y_event y_counter diff se p rel) using `f_res', replace
+postfile tl_traj str1 design str6 pop str9 method str6 outcome byte wave double(n_event n_twin m_event m_twin gap) using `f_traj', replace
+postfile tl_balp str1 design str6 pop str9 method double(n_var mean_d max_d n_above d_hhdep d_inc d_age) using `f_bal', replace
+
+foreach des in L F {
+    foreach pop in poor lowinc all {
+        di _n as result "=== ${LBL_`des'}, population: `pop' ==="
+        local cond "1 == 1"
+        if "`pop'" == "poor" local cond "arop0 == 1"
+        if "`pop'" == "lowinc" local cond "inc0 < 100 / 0.6"
+        local start "empl0 == 1"
+        if "`des'" == "F" local start "anyw0 == 0"
+
+        foreach v in tr ev s_d mw1 mw2 mw3 tl_cell {
+            capture drop `v'
+        }
+        quietly gen byte tr = tr_`des' if `cond'
+        quietly gen byte ev = ev_`des' if `cond'
+        quietly gen byte s_d = !missing(tr)
+
+        * Number of cases
+        quietly count if s_base == 1 & `start' & `cond'
+        local ns = r(N)
+        quietly count if tr == 1
+        local n1 = r(N)
+        quietly count if tr == 0
+        local n0 = r(N)
+        forvalues k = 1/3 {
+            quietly count if tr == 1 & ev == `k'
+            local e`k' = r(N)
+        }
+        post tl_npost ("`des'") ("`pop'") (`ns') (`n1') (`e1') (`e2') (`e3') (`n0') (`ns' - `n1' - `n0')
+        di as text "start `ns' | event `n1' (t1 `e1', t2 `e2', t3 `e3') | keeps status `n0'"
+
+        if `n1' < 10 | `n0' < 10 {
+            di as error "Fewer than 10 persons - skipped"
+            continue
+        }
+
+        * Before matching (balance only)
+        quietly gen double mw1 = w4 if s_d == 1
+        quietly gen double mw2 = 0 if s_d == 1
+        quietly gen double mw3 = 0 if s_d == 1
+        tl_bal `des' `pop' before "${EX_`des'_`pop'} ${CAT_`des'_`pop'}"
+
+        * One twin / three twins
+        quietly egen long tl_cell = group(${EX_`des'_`pop'}) if s_d == 1, missing
+        foreach k in 1 3 {
+            forvalues j = 1/3 {
+                quietly replace mw`j' = .
+            }
+            mata: tl_match("tr", "ev", "w4", "cl", "tl_cell", "${CAT_`des'_`pop'}", "$CON", "$SCA", `k', "s_d", "mw1 mw2 mw3")
+            quietly count if tr == 1 & mw1 + mw2 + mw3 == 0
+            di as text "twin`k': persons with the event without a twin: " r(N)
+            tl_bal `des' `pop' twin`k' "${EX_`des'_`pop'} ${CAT_`des'_`pop'}"
+            tl_est `des' `pop' twin`k'
+        }
+
+        * Entropy balancing: categories that occur in only one group are dropped first (as in 4.5)
+        capture drop s_eb
+        quietly gen byte s_eb = s_d
+        foreach v in ${EBC_`des'_`pop'} {
+            quietly levelsof `v' if s_d == 1, local(lv)
+            foreach l of local lv {
+                quietly count if s_eb == 1 & `v' == `l' & tr == 1
+                local c1 = r(N)
+                quietly count if s_eb == 1 & `v' == `l' & tr == 0
+                local c0 = r(N)
+                if (`c1' == 0 | `c0' == 0) & `c1' + `c0' > 0 {
+                    di as text "  Entropy balancing: `v' = `l' only in one group (event `c1', twins `c0'), dropped"
+                    quietly replace s_eb = 0 if `v' == `l'
+                }
+            }
+        }
+        capture drop _e_*
+        local xv ""
+        foreach v in ${EBC_`des'_`pop'} {
+            quietly levelsof `v' if s_eb == 1, local(lv)
+            local first = 1
+            foreach l of local lv {
+                if `first' == 0 {
+                    quietly gen byte _e_`v'_`l' = (`v' == `l')
+                    local xv "`xv' _e_`v'_`l'"
+                }
+                local first = 0
+            }
+        }
+        local xv "`xv' $CON"
+        capture drop mw_eb
+        quietly gen double mw_eb = .
+        mata: tl_eb("tr", "w4", "`xv'", "s_eb", "mw_eb")
+        if scalar(tl_ok) != 1 {
+            di as error "Entropy balancing did not converge (largest remaining imbalance " %9.2e scalar(tl_mg) ") - no eb results"
+        }
+        else {
+            * twins get the waves of the event in the same shares as the persons with the event
+            quietly summarize w4 if s_eb == 1 & tr == 1
+            local wt = r(sum)
+            forvalues j = 1/3 {
+                quietly summarize w4 if s_eb == 1 & tr == 1 & ev == `j'
+                local sh = 0
+                if r(N) > 0 local sh = r(sum) / `wt'
+                quietly replace mw`j' = .
+                quietly replace mw`j' = mw_eb * `sh' if s_eb == 1 & tr == 0
+                quietly replace mw`j' = cond(ev == `j', w4, 0) if s_eb == 1 & tr == 1
+            }
+            tl_bal `des' `pop' eb "${EX_`des'_`pop'} ${CAT_`des'_`pop'}"
+            tl_est `des' `pop' eb
+        }
+    }
+}
+
+postclose tl_npost
+postclose tl_res
+postclose tl_traj
+postclose tl_balp
+
+*******************************************************************************************************************************************************************************************
+*** PART E: Output
+*******************************************************************************************************************************************************************************************
+
+use `f_n', clear
+format n_* %7.0f
+di _n as result "=== E1: Number of persons: start in t0, event (total and by wave), keeps status, other ==="
+list, noobs sepby(design) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("n", replace) firstrow(variables)
+
+use `f_bal', clear
+format n_var n_above %5.0f
+format mean_d max_d d_hhdep d_inc d_age %7.3f
+di _n as result "=== E2: Balance in t0 (standardised differences; |d| < 0.1 = balanced) ==="
+list, noobs sepby(design pop) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("balance", replace) firstrow(variables)
+
+use `f_res', clear
+format n_event n_twin %6.0f
+format y_event y_counter diff se %8.2f
+format rel %7.1f
+format p %6.4f
+di _n as result "=== E3a: Main results, mean of all waves from the event on (post) ==="
+di as text "hhdep: 0-7 items, change since t0 | smdp: SMSD in % (level = after the event, did = change since t0) | aropp in % | inc in % of the threshold"
+di as text "y_event = persons with the event, y_counter = the same persons without the event (twins), diff = difference, rel = diff in % of y_counter"
+list design pop method outcome type n_event n_twin y_event y_counter diff se p rel if time == "post", noobs sepby(design pop method) abbreviate(10)
+di _n as result "=== E3b: Before and after the event: household items and SMSD (pre should be ~0) ==="
+list design pop method outcome type time n_event n_twin y_event y_counter diff se p rel if inlist(outcome, "hhdep", "smdp") & !missing(diff), noobs sepby(design pop method outcome) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("results", replace) firstrow(variables)
+
+use `f_traj', clear
+format n_event n_twin %6.0f
+format m_event m_twin gap %8.2f
+di _n as result "=== E4: Levels by wave t0-t3, entropy balancing (input for a figure) ==="
+list design pop outcome wave n_event n_twin m_event m_twin gap if method == "eb" & inlist(outcome, "hhdep", "smdp", "aropp", "inc"), noobs sepby(design pop outcome) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("traj", replace) firstrow(variables)
+
+di as result "=== FERTIG ==="
+log close

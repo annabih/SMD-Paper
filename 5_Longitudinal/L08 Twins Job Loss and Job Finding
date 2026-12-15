@@ -20,12 +20,20 @@
 ***   the middle of the interview quarter (PB100). Months worked in the calendar year BEFORE the interview (groups of the paper) are
 ***   used for the starting position only: with a status based on months, many of the job losses dated to t1 would already have
 ***   happened before the interview in t0, i.e. the starting point would be affected by the event.
-*** THREE DESIGNS
+*** FOUR DESIGNS
 ***   L job loss   : start = employee >= 7 months in the reference year and still employee at the interview in t0.
 ***                  Event = first wave in which the person is unemployed at the interview OR was unemployed in at least one month since
 ***                  the previous interview (calendar, see below). Twin = works at all interviews and has no such month.
 ***                  Exits into education, retirement, care or illness without unemployment: in neither group.
 ***   I job loss, strict: only those events of L in which the person is (still) unemployed at the interview; same twins as L.
+***   X any exit from work: all events of L plus everybody else who no longer works at the interview (education, unable to work,
+***                  household / care, other); same twins as L. More cases, and closer to the NEP (only about 31 % of them are
+***                  unemployed), but also voluntary exits and exits because of illness -> L and I remain the stricter versions.
+***                  In neither group (unless unemployed in between): retirement, and parental leave = household / care / other at
+***                  the interview with a child under 3 in the household. Until 2020 parental leave is coded as not working, from
+***                  2021 the persons choose between "employed" and "domestic tasks" themselves (Eurostat guidelines, Austrian
+***                  questionnaires), so counting it would also create a break in 2021. The job continues, and the birth itself
+***                  changes the living conditions. To count them as an exit: delete "& pl_L == 0" in Part C (table E1b: how many).
 ***   F job finding: start = not working >= 7 months in the reference year and not working at the interview in t0, no old-age benefits.
 ***                  Event = first later interview as employee. Twin = not working at any interview. Self-employed: in neither group.
 ***   Unemployment between two interviews: the calendar asked in wave k covers January-December of the year of interview k-1. Months
@@ -37,7 +45,7 @@
 ***
 *** HOW THE TWINS ARE FOUND (all characteristics measured in t0)
 ***   exact    : release (same calendar years) | SMSD in t0 (yes / no; unknown in window 3 until 2020) | poverty status |
-***              F: status at the interview (unemployed, education, unable to work, other) | sex (L, I: lowinc, all) | age group (L, I: all);
+***              F: status at the interview (unemployed, education, unable to work, other) | sex (L, I, X: lowinc, all) | age group (L, I, X: all);
 ***              never from the same household
 ***   nearest  : number of differing characteristics (sex, age group, household type, education, region, urbanisation, health,
 ***              limitation, chronic illness, other earners in the household, years in paid work, as far as not exact)
@@ -66,7 +74,7 @@
 ***   e1 / e2 = one / two waves later, post = mean of all waves from the event on (main result)
 *** Results need at least 10 persons with the event. Not excluded: unobserved changes that cause both event and deprivation
 ***   (e.g. a new illness). Stronger than the cross-section, still not an experiment.
-*** Input: SILC_Long_Prepared.dta (L02) | Output: L08_Twins_log.txt, L08_Twins.xlsx (sheets main, n, balance, results, traj)
+*** Input: SILC_Long_Prepared.dta (L02) | Output: L08_Twins_log.txt, L08_Twins.xlsx (sheets main, n, exits, balance, results, traj)
 *******************************************************************************************************************************************************************************************
 
 capture log close
@@ -87,6 +95,9 @@ bysort release year idhh: egen n_work_hh = total(any_worker == 1)
 gen byte othw = n_work_hh - (any_worker == 1)
 replace othw = 2 if othw > 2 & !missing(othw)
 gen byte oth2 = min(othw, 1) if !missing(othw)
+
+* Children under 3 in the household (parental leave, design X)
+bysort release year idhh: egen n_u3 = total(dag < 3)
 
 * Chronic illness: created in L02 (PH020). If L02 has not been rerun, build it here from PH020 (as in L06 / L07)
 capture confirm variable chronic
@@ -153,6 +164,13 @@ label values st_src srclbl
 di _n as result "--- A2: source of the status by survey year (18-64) ---"
 tab year st_src if inrange(dag, 18, 64), missing
 
+* Status 6 in detail (design X): retired, and parental leave = household / care / other with a child under 3 in the household
+gen byte ret = (act_status == 4)
+replace ret = (cal == 7) if st_src == 2
+gen byte pleave = (st == 6 & ret == 0 & n_u3 > 0)
+di _n as result "--- A3: status 6 in detail (18-64): retired (rows) and parental leave (columns) ---"
+tab ret pleave if inrange(dag, 18, 64) & st == 6
+
 * Unemployment since the previous interview: months after the middle of the previous interview quarter until December (calendar
 * of this wave, code 5)
 sort release pid year
@@ -203,14 +221,14 @@ rename any_worker anyw
 rename employed empl
 rename educ3 educ
 rename chronic chron
-keep release pid cl year RB062 RB063 RB064 smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon
+keep release pid cl year RB062 RB063 RB064 smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave
 tempfile base
 save `base'
 
 * Variable sets: EX exact, CAT / CON in the distance, SCA = difference that counts as one characteristic, EBC = categorical
 * variables of the entropy balancing (fewer for the poor because of the small number of cases); CON is balanced in all sets
 * EBS = short list, used with dep0 inc0c dag0 if the entropy balancing does not converge with EBC and CON
-* design I uses the sets of design L
+* designs I and X use the sets of design L
 * sm0 = SMSD in t0 (0 / 1, 9 = not all 13 items valid, window 3 only), dep0 = items lacking in t0, st0 = status at the interview in t0
 global CON "dep0 inc0c dag0 mwork0"
 global SCA "0.5 20 5 3"
@@ -236,6 +254,7 @@ global EBC_F_all "release arop0 sm0 st0 sex0 age_grp0 hh_type0 educ0 region0 urb
 global EBS_F "release arop0 sm0 st0 sex0 health_bad0"
 global LBL_L "Job loss (unemployed at the interview or since the last interview)"
 global LBL_I "Job loss, strict (unemployed at the interview)"
+global LBL_X "Any exit from work except retirement and parental leave"
 global LBL_F "Job finding (becomes employee)"
 
 *******************************************************************************************************************************************************************************************
@@ -525,8 +544,9 @@ end
 *** PART C: Matching and estimation by window, design and population
 *******************************************************************************************************************************************************************************************
 
-tempfile f_n f_res f_traj f_bal
+tempfile f_n f_x f_res f_traj f_bal
 postfile tl_npost byte window str1 design str6 pop double(n_start n_event n_t1 n_t2 n_t3 n_stay n_other) using `f_n', replace
+postfile tl_xpost byte window str6 pop double(n_unemp n_between n_educ n_unable n_house n_parent n_retired n_back) using `f_x', replace
 postfile tl_res byte window str1 design str6 pop str9 method str6 outcome str5 type str4 time double(n_event n_twin y_start y_event y_counter diff se p rel) using `f_res', replace
 postfile tl_traj byte window str1 design str6 pop str9 method str6 outcome byte wave double(n_event n_twin m_event m_twin gap) using `f_traj', replace
 postfile tl_balp byte window str1 design str6 pop str9 method double(n_event n_twin ess n_var mean_d max_d n_above d_dep d_inc d_age) using `f_bal', replace
@@ -545,8 +565,8 @@ forvalues W = 1/3 {
     table release t if inrange(dag, 18, 64), statistic(count smdp) statistic(count hhdep)
 
     * One row per person and window
-    keep release pid cl t wt smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon
-    reshape wide smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon, i(release pid) j(t)
+    keep release pid cl t wt smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave
+    reshape wide smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave, i(release pid) j(t)
     gen long rid = _n
     gen double inc0c = min(inc0, 300) if !missing(inc0)
     gen byte sm0 = 9
@@ -587,15 +607,19 @@ forvalues W = 1/3 {
     }
 
     * L: first wave with unemployment (at the interview or since the previous one) or with another exit; F: first interview with work
-    * at_ = status at the interview of that wave, un_L = unemployment in that wave
+    * at_ = status at the interview of that wave, un_L = unemployment in that wave, rt_L = retired, pl_L = parental leave
     foreach des in L F {
         gen byte ev_`des' = .
         gen byte at_`des' = .
     }
     gen byte un_L = .
+    gen byte rt_L = .
+    gen byte pl_L = .
     forvalues k = `W'(-1)1 {
         replace un_L = (st`k' == 3 | ub`k' == 1) if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
         replace at_L = st`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
+        replace rt_L = ret`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
+        replace pl_L = pleave`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
         replace ev_L = `k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
         replace ev_F = `k' if inlist(st`k', 1, 2)
         replace at_F = st`k' if inlist(st`k', 1, 2)
@@ -611,13 +635,44 @@ forvalues W = 1/3 {
     gen byte ev_I = ev_L
     gen byte tr_I = tr_L
     replace tr_I = . if tr_L == 1 & at_L != 3
+    * X: every exit except retirement and parental leave (both only count if the person was also unemployed); same twins as L
+    gen byte start_X = start_L
+    gen byte ev_X = ev_L
+    gen byte tr_X = tr_L
+    replace tr_X = 1 if start_L == 1 & !missing(ev_L) & rt_L == 0 & pl_L == 0
     gen byte tr_F = .
     replace tr_F = 0 if start_F == 1 & missing(ev_F)
     replace tr_F = 1 if start_F == 1 & at_F == 1
 
-    di _n as result "--- C3: job loss (L): status at the first interview after the loss, all and poor in t0 (unweighted); un_L = 0: exit without unemployment ---"
-    tab at_L un_L if start_L == 1, missing
-    tab at_L un_L if start_L == 1 & arop0 == 1, missing
+    * Type of the first exit from work (start group of L, I and X); in brackets the designs that count it as the event
+    gen byte xt = 0 if missing(ev_L)
+    replace xt = 1 if un_L == 1 & at_L == 3
+    replace xt = 2 if un_L == 1 & at_L != 3
+    replace xt = 3 if un_L == 0 & at_L == 4
+    replace xt = 4 if un_L == 0 & at_L == 5
+    replace xt = 5 if un_L == 0 & at_L == 6
+    replace xt = 6 if un_L == 0 & pl_L == 1
+    replace xt = 7 if un_L == 0 & rt_L == 1
+    capture label drop xtlbl
+    label define xtlbl 0 "Keeps working" 1 "Unemployed at interview (L I X)" 2 "Unemployed in between (L X)" 3 "Education (X)" 4 "Unable to work (X)" 5 "Household, care, other (X)" 6 "Parental leave (none)" 7 "Retired (none)"
+    label values xt xtlbl
+    di _n as result "--- C3: first exit from work after t0 by type, all and poor in t0 (unweighted) ---"
+    tab xt if start_L == 1, missing
+    tab xt if start_L == 1 & arop0 == 1, missing
+    foreach pop in poor lowinc all {
+        local cond "1 == 1"
+        if "`pop'" == "poor" local cond "arop0 == 1"
+        if "`pop'" == "lowinc" local cond "inc0 < 100 / 0.6"
+        forvalues x = 1/7 {
+            quietly count if start_L == 1 & xt == `x' & `cond'
+            local x`x' = r(N)
+        }
+        * job finding: persons with the event who were on parental leave in t0 (return to the job)
+        quietly count if tr_F == 1 & pleave0 == 1 & `cond'
+        local x8 = r(N)
+        post tl_xpost (`W') ("`pop'") (`x1') (`x2') (`x3') (`x4') (`x5') (`x6') (`x7') (`x8')
+    }
+
     di _n as result "--- C4: status in t0 and job finding (F), all and poor in t0 (unweighted) ---"
     tab st0 tr_F if start_F == 1, missing
     tab st0 tr_F if start_F == 1 & arop0 == 1, missing
@@ -625,10 +680,10 @@ forvalues W = 1/3 {
     tempfile win
     quietly save `win'
 
-    foreach des in L I F {
-        * gd = design whose variable sets are used (I uses the sets of L)
+    foreach des in L I X F {
+        * gd = design whose variable sets are used (I and X use the sets of L)
         local gd "`des'"
-        if "`des'" == "I" local gd "L"
+        if inlist("`des'", "I", "X") local gd "L"
         foreach pop in poor lowinc all {
             use `win', clear
             di _n as result "=== Window `W' | ${LBL_`des'} | population: `pop' ==="
@@ -771,6 +826,7 @@ forvalues W = 1/3 {
 }
 
 postclose tl_npost
+postclose tl_xpost
 postclose tl_res
 postclose tl_traj
 postclose tl_balp
@@ -783,9 +839,20 @@ use `f_n', clear
 sort design pop window
 format n_* %7.0f
 di _n as result "=== E1: Number of persons: start in t0, event (total and by wave), keeps status, other ==="
-di as text "design L = job loss, I = job loss strict (unemployed at the interview), F = job finding | window 1 = t0-t1, 2 = t0-t2, 3 = t0-t3"
+di as text "design L = job loss, I = job loss strict (unemployed at the interview), X = any exit from work (without retirement and parental leave), F = job finding"
+di as text "window 1 = t0-t1, 2 = t0-t2, 3 = t0-t3"
 list design pop window n_start n_event n_t1 n_t2 n_t3 n_stay n_other, noobs sepby(design pop) abbreviate(10)
 export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("n", replace) firstrow(variables)
+
+use `f_x', clear
+sort pop window
+format n_* %7.0f
+di _n as result "=== E1b: How the persons stop working (first exit after t0, start group of L, I and X) ==="
+di as text "n_unemp = unemployed at the interview (counts in L, I, X) | n_between = unemployed only between the interviews (L, X)"
+di as text "n_educ, n_unable, n_house = education, unable to work, household / care / other (X) | n_parent, n_retired = parental leave, retired (in no design)"
+di as text "n_back = job finding (F): persons with the event who were on parental leave in t0, i.e. return to their job"
+list pop window n_unemp n_between n_educ n_unable n_house n_parent n_retired n_back, noobs sepby(pop) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("exits", replace) firstrow(variables)
 
 use `f_bal', clear
 format n_event n_twin ess n_var n_above %6.0f

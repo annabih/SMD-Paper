@@ -1,85 +1,63 @@
 *******************************************************************************************************************************************************************************************
-*** Title: L08 Robustness check: twins over time - equal in t0, then one of the two is not in work any more
-*** WHAT IT CHECKS
-***   The main result compares IWP and NEP at one point in time (Models 3 and 4). Objection: the NEP may have been worse off all along.
-***   Here two employees start equal in t0: same SMSD status, same number of items lacking, same income, household, health etc.
-***   Afterwards one of them is not in work any more, the other one is. Does the gap of the paper open up between them?
-***   4.5 checks the main result in the cross-section (same groups, other method), L08 checks it over time.
-*** COMPARISONS - every comparison group of the paper has its counterpart (start group of N, I and B: employees in t0)
-***   N not in work at the interview (MAIN)  <-> NEP. Unemployed, education, unable to work, household / care, other
-***   I unemployed at the interview          <-> NEP only unemployed (R3 in 2.3)
-***   B unemployed in between, in work again <-> NEP who are currently employed (left out in R4 in 2.3). If being in work at the interview
-***     at the interview                         is what matters, there should be no gap here
-***   F reverse direction: not in work in t0, finds a job as employee
-***   Twins in N, I and B: in work at all interviews and never unemployed in between. Twins in F: not in work at any interview.
-***   In no group: retirement (the NEP exclude old-age benefits, too) and parental leave = household / care / other with a child under 3 in
-***     the household, without unemployment (until 2020 coded as not working, from 2021 the persons choose between "employed" and
-***     "domestic tasks" themselves; the job continues, and the birth itself changes the living conditions). F: not on parental leave in t0.
-***   The first exit from work after t0 decides; what happens after it is not used for the selection.
-*** POPULATIONS (income position in t0): poor = below the poverty threshold (IWP / NEP as in the paper, but few cases) |
-***   lowinc = below the median | all = everybody 18-64. The twins always have the same poverty status in t0.
-*** THREE MODELS (window = number of years after t0)
-***   window 1: t0, t1         releases 2019-2023 (t0 = 2018-2022), weight RB062  -> MAIN, tables R1-R4
-***   window 2: t0, t1, t2     releases 2020-2023 (t0 = 2018-2021), weight RB063  -> before / after the exit, table R5
-***   window 3: t0, t1, t2, t3 releases 2021-2023 (t0 = 2018-2020), weight RB064  -> before / after the exit, table R5
-***   Every release contributes its last 2 / 3 / 4 years; release 2024 is used as soon as it is in AT_LONG and L01 / L02 were rerun.
-***   A person can contribute several windows 1 and 2 (e.g. 2019-2020 and 2020-2021): standard errors clustered by household.
-*** VERSIONS OF THE RESULT (entropy balancing: the twins are reweighted to the means of the persons with the exit)
-***   equal start (MAIN)     : same SMSD status and same number of items lacking in t0, plus all characteristics below (method eb)
-***   + equal income in t1   : also the same income position and poverty status at the interview after the exit, as Models 3 and 4 hold the
-***                            income position constant (method eb_inc, window 1)
-***   change since t0 only   : without deprivation in t0, the groups are compared by their change (difference-in-differences, eb_nodep)
-***   Main version and change belong together (Ding & Li 2019, Political Analysis: bracketing relationship): if permanent, unobserved
-***   differences drive the exit, the main version overstates the gap (regression to the mean); if past deprivation itself drives it, the
-***   change understates it. Synthetic data (Python, 15.12.2026) confirm this: the true value lies between the two.
-***   Very few exits (mainly the poor in windows 2 and 3): if the reweighting does not converge with all characteristics, the MEDIUM list is
-***   used for all versions (ebm: without region, urbanisation and limitation), then the SHORT list (ebs: year, poverty status, SMSD and
-***   items in t0, sex, age, income, health, F: status). Column chars in R1-R3 shows which list was used.
-***   raw = without any twins (window 1): how much of the gap was already there in t0? (table R4)
-***   twin1 / twin3 = one / three nearest twins (Excel only).
-*** CHARACTERISTICS (all measured in t0, i.e. before the exit; health before the exit is a starting point and not a consequence)
-***   year, poverty status, SMSD, number of items lacking, income position, age, sex, household type, education, region, urbanisation, health,
+*** Title: L08 Robustness check over time, POOR ONLY: IWP and NEP who were equal in t0
+*** LOGIC (as in the paper: everybody in the comparison is income-poor)
+***   The paper compares IWP and NEP in the same year: both are poor, they differ in employment. This script makes the same comparison between
+***   persons who were equal in t0: same work status, same SMSD status, same number of items lacking, same income position, household, health etc.
+***   Afterwards the work status of one of them changed. Does the gap of the paper appear?
+***   Employees who are not poor are NOT part of this script: they say nothing about the gap between IWP and NEP.
+***   The cross-sectional twins (4.5) are poor only as well and have far more cases: they are the robustness check of the main result. This script
+***   only adds something if its confidence interval is narrow enough (column detect).
+*** GROUPS IN THE FINAL YEAR (the year in which SMSD is compared: t1, t2 or t3)
+***   IWP = poor and employee at the interview | NEP = poor and not in work at the interview (unemployed, education, unable to work, household, other)
+***   In no group: self-employed and old-age benefits (as in the paper), retired, parental leave = household / other with a child under 3 in the
+***   household (until 2020 coded as not working, from 2021 own choice between "employed" and "domestic tasks"; the job continues).
+***   Difference to the paper: work status at the interview instead of >= 7 months in the calendar year before. SMSD is measured at the interview;
+***   with months, many changes would have happened before the interview in t0, i.e. the start would already be affected by them.
+*** COMPARISONS
+***   N  in t0 both employees (>= 7 months as IWP, and at the interview). Final year: one is NEP, the twins are IWP and were in work all the time
+***   F  in t0 both not in work (as NEP). Final year: one is IWP, the twins are NEP and were not in work all the time
+***   P  N and F together = every change of the work status among the poor (most cases) -> MAIN
+***   Status changed and changed back within the window: in no group
+*** THREE MODELS (window)
+***   1: t0-t1, releases 2019-2023, weight RB062 -> MAIN | 2: t0-t2, releases 2020-2023, RB063 | 3: t0-t3, releases 2021-2023, RB064
+***   The final year is always the year of the release. Windows 2 and 3: few cases, version 4 only (the 13 items are not available in t0 of window 3)
+*** POPULATIONS
+***   poor  poor in the final year, as in the paper -> MAIN | both  poor in t0 and in the final year (IWP or NEP in both years), window 1 -> check
+*** VERSIONS (entropy balancing: the twins are reweighted to the means of the persons whose work status changes; as in 4.5)
+***   1 equal start in t0                  : also same SMSD status and same number of items lacking in t0
+***   2 as 1 + equal income in final year  : as Models 3 and 4, which hold the income position of the same year constant -> MAIN
+***   3 change since t0 only               : deprivation in t0 not balanced, comparison of the changes (difference-in-differences)
+***   4 as 2, 7 household items in t0      : start equal in the 7 household items instead of all 13, SMSD of the final year. Until 2020 the 6
+***                                          personal items are missing in the first panel year of each person; version 4 uses these persons, too
+***   1 and 3 bracket the true value (Ding & Li 2019, Political Analysis)
+*** CHARACTERISTICS (all in t0): year, poverty status, income position, sex, age, household type (4 groups), education, region, urbanisation, health,
 ***   limitation, chronic illness, other earners in the household, years in paid work, months worked, F: status at the interview.
-***   These are the controls of Models 3 and 4 plus the mediators of 3.1 (without housing costs, not in the longitudinal data) plus the
-***   starting deprivation. Poor: household type, other earners and years in paid work in fewer groups.
-***   twin1 / twin3: exact on year, SMSD in t0, poverty status, F: status (N, I, B: sex for lowinc and all, age group for all), never from
-***   the same household; then the smallest distance = number of differing characteristics + |items| / 0.5 + |income position| / 20
-***   + |age| / 5 + |months worked| / 3.
-*** OUTCOME: SMSD rebuilt from the 13 items as in all other scripts (L02: >= 7 of 13 lacking, all 13 items valid) and number of items lacking
-***   Until 2020 the 6 personal items are released only for the last year of each release, so a person has no SMSD in her FIRST panel year
-***   (until 2020). In windows 1 and 2, t0 can be the second or third panel year: only persons with all 13 items in t0 are used (the missing
-***   ones are whole rotation groups, i.e. random subsamples). In window 3, t0 is the first panel year: equal in the 7 household items.
-*** STATUS is measured at the interview, because SMSD is measured at the interview as well: PL031 / PL032 (current status); if missing
-***   (first panel year until 2020): calendar of the next wave (PL211), month in the middle of the interview quarter (PB100).
-***   Employees in t0 = employee >= 7 months in the reference year (as IWP) AND employee at the interview.
-***   Unemployment in between: calendar asked in wave k = January-December of the year of interview k-1; months after the middle of the
-***   interview quarter until December are used (January until interview k is not observed in the last wave and not used in any wave).
-*** INCOME refers to the calendar year before the interview (as in the main models): it reacts one wave later than the status. The check says
-***   something about "at the same measured income", not about the income at the moment of the interview.
-*** NOT EXCLUDED: unobserved changes that cause both the exit and deprivation (e.g. a new illness). Not an experiment -> "goes along with".
-*** Results need at least 10 persons with the event.
+***   = controls of Models 3 and 4 plus the mediators of 3.1 (without housing costs, not in the longitudinal data)
+***   Too few cases for all of them: medium list (without region, urbanisation, limitation), then short list (year, poverty status, sex, health,
+***   income, age, F: status; plus SMSD / items as defined in the version). Column chars shows the list that was used (mixed = N and F differ).
+*** INCOME (and poverty status) refers to the calendar year before the interview, as in the paper.
+*** Standard errors clustered by household. Not an experiment -> "goes along with", not "protects".
+*** Release 2024 is used as soon as it is in AT_LONG and L01 / L02 were rerun.
 *** Input: SILC_Long_Prepared.dta (L02); 05_Deprivation_Results.xlsx, sheet Twin_results (4.5, only for part A of table R1)
-*** Output: L08_Twins_log.txt (robustness tables R1-R5 at the end), L08_Twins.xlsx (sheets R1-R5, n, exits, balance, results, traj)
+*** Output: L08_Twins_log.txt (tables R1-R3 at the end), L08_Twins.xlsx (sheets R1_main, R2_items, R3_before, cases, balance, all)
 *******************************************************************************************************************************************************************************************
 
 capture log close
 clear all
 set more off
 set varabbrev off
-set linesize 200
+set linesize 220
 log using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins_log.txt", text replace
 
 use "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/SILC_Long_Prepared.dta", clear
 
 *******************************************************************************************************************************************************************************************
-*** PART A: Setup (person-years) - status at the interview, deprivation, years in paid work
+*** PART A: Setup (person-years) - status at the interview, deprivation, characteristics
 *******************************************************************************************************************************************************************************************
 
-* Other earners (18-64, >= 7 months) in the household, 0 / 1 / 2+ (as in 3.1, 4.5 and L07)
+* Other earners (18-64, >= 7 months) in the household, 0 / 1 or more
 bysort release year idhh: egen n_work_hh = total(any_worker == 1)
-gen byte othw = n_work_hh - (any_worker == 1)
-replace othw = 2 if othw > 2 & !missing(othw)
-gen byte oth2 = min(othw, 1) if !missing(othw)
+gen byte oth2 = (n_work_hh - (any_worker == 1) > 0)
 
 * Children under 3 in the household (parental leave)
 bysort release year idhh: egen n_u3 = total(dag < 3)
@@ -125,7 +103,7 @@ capture label drop stlbl
 label define stlbl 1 "Employee" 2 "Self-employed" 3 "Unemployed" 4 "Education" 5 "Unable to work" 6 "Domestic/retired/other"
 label values st stlbl
 
-* Calendar of the next wave covers the calendar year of this interview: month in the middle of the interview quarter (missing = 2nd)
+* Status missing (first panel year until 2020): calendar of the next wave, month in the middle of the interview quarter (missing = 2nd)
 gen byte qint = PB100
 replace qint = 2 if !inlist(qint, 1, 2, 3, 4)
 sort release pid year
@@ -137,36 +115,14 @@ replace stcal = 3 if cal == 5
 replace stcal = 4 if cal == 6
 replace stcal = 5 if cal == 8
 replace stcal = 6 if inlist(cal, 7, 9, 10, 11)
-label values stcal stlbl
-di _n as result "--- A1: status at the interview: own answer (rows) against the calendar of the next wave (columns), 18-64, where both exist ---"
-tab st stcal if inrange(dag, 18, 64), row nofreq
 gen byte st_src = 1 if !missing(st)
 replace st_src = 2 if missing(st) & !missing(stcal)
 replace st = stcal if missing(st)
-capture label drop srclbl
-label define srclbl 1 "PL031/PL032" 2 "Calendar of next wave"
-label values st_src srclbl
-di _n as result "--- A2: source of the status by survey year (18-64) ---"
-tab year st_src if inrange(dag, 18, 64), missing
 
-* Status 6 in detail: retired, and parental leave = household / care / other with a child under 3 in the household
+* Retired; parental leave = household / care / other with a child under 3 in the household
 gen byte ret = (act_status == 4)
 replace ret = (cal == 7) if st_src == 2
 gen byte pleave = (st == 6 & ret == 0 & n_u3 > 0)
-di _n as result "--- A3: status 6 in detail (18-64): retired (rows) and parental leave (columns) ---"
-tab ret pleave if inrange(dag, 18, 64) & st == 6
-
-* Unemployment since the previous interview: months after the middle of the previous interview quarter until December (calendar
-* of this wave, code 5)
-sort release pid year
-gen byte midm = 3 * qint - 1
-gen byte umon = 0
-local i = 0
-foreach m in A B C D E F G H I J K L {
-    local ++i
-    by release pid: replace umon = umon + 1 if year[_n - 1] == year - 1 & midm[_n - 1] < `i' & PL211`m' == 5
-}
-gen byte ub = (umon > 0)
 
 * A2. Deprivation: SMSD and number of items as rebuilt in L02; 7 household items (valid in all years)
 gen double smdp = 100 * smd
@@ -175,18 +131,12 @@ egen byte hhdep = rowtotal(dep_unexpected dep_holiday dep_meal dep_warm dep_car 
 egen byte hhdep_v = rownonmiss(dep_unexpected dep_holiday dep_meal dep_warm dep_car dep_furniture dep_arrears)
 replace hhdep = . if hhdep_v < 7
 
-* A3. Years in paid work (PL200), grouped, missing = 9 (as in 4.5)
-gen byte exper = 9
-replace exper = 1 if PL200 >= 0 & PL200 < 5
-replace exper = 2 if PL200 >= 5 & PL200 < 10
-replace exper = 3 if PL200 >= 10 & PL200 < 20
-replace exper = 4 if PL200 >= 20 & !missing(PL200)
-* three groups for the entropy balancing of the poor
+* A3. Years in paid work (PL200): 1 = under 10, 2 = 10 or more, 9 = missing
 gen byte exp3 = 9
-replace exp3 = 1 if inlist(exper, 1, 2)
-replace exp3 = 2 if inlist(exper, 3, 4)
+replace exp3 = 1 if PL200 >= 0 & PL200 < 10
+replace exp3 = 2 if PL200 >= 10 & !missing(PL200)
 
-* A4. Household composition in 4 groups (entropy balancing of the poor, few cases)
+* A4. Household type: 1 = one adult, 2 = several adults without children, 3 = one adult with children, 4 = several adults with children
 gen byte hh4 = .
 replace hh4 = 1 if hh_type == 1
 replace hh4 = 2 if inlist(hh_type, 4, 8)
@@ -197,8 +147,7 @@ replace hh4 = 4 if inlist(hh_type, 5, 6, 7, 9)
 egen long hhnum = group(idhh)
 bysort pid (year release): gen long cl = hhnum[1]
 
-* Short names, percent scale for 0/1 outcomes
-gen double aropp = 100 * arop_post_rel
+* Short names
 rename arop_post_rel arop
 rename inc_rel inc
 rename months_worked mwork
@@ -206,102 +155,85 @@ rename any_worker anyw
 rename employed empl
 rename educ3 educ
 rename chronic chron
-keep release pid cl year RB062 RB063 RB064 smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave
-tempfile base
-save `base'
-
-* Variable sets: EX exact, CAT / CON in the distance, SCA = difference that counts as one characteristic, EBC = categorical
-* variables of the entropy balancing (fewer for the poor because of the small number of cases); CON is balanced in all sets
-* EBM = medium list (with CON), EBS = short list (with dep0 inc0c dag0): used in this order if the entropy balancing does not converge
-* sets L: start group employees in t0 (comparisons N, I, B), sets F: start group not in work in t0 (comparison F)
-* inc1c, arop1 = income position (capped at 300) and poverty status at the interview in t1, only in eb_inc / ebs_inc
-* sm0 = SMSD in t0 (0 / 1, 9 = not all 13 items valid, window 3 only), dep0 = items lacking in t0, st0 = status at the interview in t0
-global CON "dep0 inc0c dag0 mwork0"
-global SCA "0.5 20 5 3"
-global EX_L_poor "release sm0"
-global CAT_L_poor "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_L_poor "release sm0 sex0 educ0 hh40 region0 urban0 health_bad0 limit0 chron0 oth20 exp30"
-global EX_L_lowinc "release arop0 sm0 sex0"
-global CAT_L_lowinc "age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_L_lowinc "release arop0 sm0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EX_L_all "release arop0 sm0 sex0 age_grp0"
-global CAT_L_all "hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_L_all "release arop0 sm0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBM_L "release arop0 sm0 sex0 educ0 hh40 health_bad0 chron0 oth20 exp30"
-global EBS_L "release arop0 sm0 sex0 health_bad0"
-global EX_F_poor "release sm0 st0"
-global CAT_F_poor "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_F_poor "release sm0 st0 sex0 educ0 hh40 region0 urban0 health_bad0 limit0 chron0 oth20 exp30"
-global EX_F_lowinc "release arop0 sm0 st0"
-global CAT_F_lowinc "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_F_lowinc "release arop0 sm0 st0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EX_F_all "release arop0 sm0 st0"
-global CAT_F_all "sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBC_F_all "release arop0 sm0 st0 sex0 age_grp0 hh_type0 educ0 region0 urban0 health_bad0 limit0 chron0 othw0 exper0"
-global EBM_F "release arop0 sm0 st0 sex0 educ0 hh40 health_bad0 chron0 oth20 exp30"
-global EBS_F "release arop0 sm0 st0 sex0 health_bad0"
-global LBL_N "Not in work at the interview"
-global LBL_I "Unemployed at the interview"
-global LBL_B "Unemployed in between, in work again at the interview"
-global LBL_F "Finds a job"
 
 *******************************************************************************************************************************************************************************************
-*** PART B: Programs
+*** PART B: One row per person and window (0 = t0, L = final year), groups and comparisons
 *******************************************************************************************************************************************************************************************
 
-* B1. Twin search (Mata, as in 4.5). Because twins must be compared in the same wave as the event, the weight of a twin is stored
-*     separately for events in t1, t2 and t3 (three weight variables). B2. Entropy balancing (Mata, as in 4.5).
-capture mata: mata drop tl_match()
+tempfile long wide1 wide2 wide3
+save `long'
+
+forvalues W = 1/3 {
+    use `long', clear
+    local q = `W' + 1
+    gen byte t = year - release + `W'
+    keep if inrange(t, 0, `W') & release >= 2018 + `W'
+    bysort release pid: egen double wt = max(cond(t == `W', RB06`q', .))
+    bysort release pid: gen byte n_t = _N
+    keep if n_t == `W' + 1 & wt > 0 & !missing(wt)
+    keep release pid cl t wt smdp n13 hhdep arop inc mwork anyw empl oldage_ben st dag sex hh4 educ region urban health_bad limit exp3 chron oth2 ret pleave
+    reshape wide smdp n13 hhdep arop inc mwork anyw empl oldage_ben st dag sex hh4 educ region urban health_bad limit exp3 chron oth2 ret pleave, i(release pid) j(t)
+
+    * Work status at the interview: 1 = employee, 0 = not in work, missing = in no group (self-employed, retired, parental leave)
+    * all_in / all_out = employee / not in work at all interviews of the window
+    gen byte all_in = 1
+    gen byte all_out = 1
+    forvalues k = 0/`W' {
+        gen byte iw`k' = 1 if st`k' == 1
+        replace iw`k' = 0 if inlist(st`k', 3, 4, 5, 6) & ret`k' == 0 & pleave`k' == 0
+        replace all_in = 0 if iw`k' != 1
+        replace all_out = 0 if iw`k' != 0
+    }
+
+    * Final year: suffix L
+    foreach v in smdp n13 hhdep arop inc oldage_ben st dag iw {
+        rename `v'`W' `v'L
+    }
+    gen double inc0c = min(inc0, 300) if !missing(inc0)
+    gen byte sm0 = (smdp0 == 100) if !missing(smdp0)
+
+    * 18-64 and no old-age benefits in t0 and in the final year (as in the paper), income and months valid, all 13 items valid in the final year
+    gen byte s_all = (dag0 >= 18 & dagL <= 64 & !missing(dag0, dagL) & oldage_ben0 == 0 & oldage_benL == 0 & !missing(inc0, arop0, incL, aropL, mwork0, anyw0, hhdep0, n13L))
+
+    * tr = 1 work status changes, 0 = possible twin, missing = not in this comparison
+    gen byte tr_N = .
+    replace tr_N = 0 if s_all == 1 & empl0 == 1 & all_in == 1
+    replace tr_N = 1 if s_all == 1 & empl0 == 1 & iw0 == 1 & iwL == 0
+    gen byte tr_F = .
+    replace tr_F = 0 if s_all == 1 & anyw0 == 0 & all_out == 1
+    replace tr_F = 1 if s_all == 1 & anyw0 == 0 & iw0 == 0 & iwL == 1
+
+    if `W' == 1 {
+        di _n as result "--- B1: employees in t0, not in work in t1: poor in t0 (rows) and in t1 (columns), unweighted; then the same for those who stay in work ---"
+        tab arop0 aropL if tr_N == 1
+        tab arop0 aropL if tr_N == 0
+        di _n as result "--- B2: not in work in t0, employee in t1: poor in t0 (rows) and in t1 (columns), unweighted; then the same for those still not in work ---"
+        tab arop0 aropL if tr_F == 1
+        tab arop0 aropL if tr_F == 0
+        di _n as result "--- B3: where do the employees go? status in t1 of those who are not in work any more, poor in t1 ---"
+        tab stL if tr_N == 1 & aropL == 1, missing
+    }
+    * From here on only persons who are poor in the final year
+    keep if aropL == 1 & (!missing(tr_N) | !missing(tr_F))
+    save `wide`W''
+}
+
+* Lists of characteristics in t0 (categorical); continuous: income position, age, months worked (short list: without months)
+global L_all "release arop0 sex0 educ0 hh40 region0 urban0 health_bad0 limit0 chron0 oth20 exp30"
+global L_medium "release arop0 sex0 educ0 hh40 health_bad0 chron0 oth20 exp30"
+global L_short "release arop0 sex0 health_bad0"
+global LBL_N "N: both employees in t0, one is not in work in the final year"
+global LBL_F "F: both not in work in t0, one is employee in the final year"
+
+*******************************************************************************************************************************************************************************************
+*** PART C: Programs
+*******************************************************************************************************************************************************************************************
+
+* C1. Entropy balancing (Mata, as in 4.5)
 capture mata: mata drop tl_ebobj()
 capture mata: mata drop tl_eb()
 
 mata:
-void tl_match(string scalar grpv, string scalar evv, string scalar wgtv, string scalar hhv, string scalar cellv, string scalar catv, string scalar convars, string scalar scav, real scalar k, string scalar touse, string scalar outw)
-{
-    real colvector g, ev, w, hh, cell, i0, i1, cell0, hh0, cand, mis, d, ds, sel, pick
-    real matrix C, X, C0, X0, M
-    real scalar r, i, m, cut, e
-
-    g = st_data(., grpv, touse)
-    ev = st_data(., evv, touse)
-    w = st_data(., wgtv, touse)
-    hh = st_data(., hhv, touse)
-    cell = st_data(., cellv, touse)
-    C = st_data(., tokens(catv), touse)
-    X = st_data(., tokens(convars), touse) :/ strtoreal(tokens(scav))
-
-    i0 = selectindex(g :== 0)
-    i1 = selectindex(g :== 1)
-    cell0 = cell[i0]
-    hh0 = hh[i0]
-    C0 = C[i0, .]
-    X0 = X[i0, .]
-    M = J(rows(g), 3, 0)
-
-    for (r = 1; r <= rows(i1); r++) {
-        i = i1[r]
-        e = ev[i]
-        cand = selectindex((cell0 :== cell[i]) :& (hh0 :!= hh[i]))
-        if (length(cand) > 0) {
-            mis = rowsum(C0[cand, .] :!= C[i, .])
-            d = mis + rowsum(abs(X0[cand, .] :- X[i, .]))
-            if (rows(d) > k) {
-                ds = sort(d, 1)
-                cut = ds[k]
-            }
-            else {
-                cut = max(d)
-            }
-            sel = selectindex(d :<= (cut + 1e-9))
-            m = length(sel)
-            pick = i0[cand[sel]]
-            M[pick, e] = M[pick, e] :+ (w[i] / m)
-            M[i, e] = w[i]
-        }
-    }
-    st_store(., tokens(outw), touse, M)
-}
-
 real scalar tl_ebobj(real colvector lam, real matrix Z, real colvector q)
 {
     real colvector v
@@ -363,49 +295,139 @@ void tl_eb(string scalar grpv, string scalar wgtv, string scalar xv, string scal
 }
 end
 
-* B3. Balance in t0: standardised differences (event - twins) over all variables of the comparison; ess = effective number of twins
-*     Usage: tl_bal <window> <design> <population> <method> "<categorical variables>"; uses tr, wt, s_d and the weights mw1-mw3
+* C2. Reweights the twins (tr == 0) to the means of the persons whose work status changes (tr == 1). Result: w (missing = not used), scalar tl_ok
+*     Categories that occur in only one of the two groups are dropped first (as in 4.5), two passes
+*     Usage: tl_twins "<categorical characteristics>" "<continuous characteristics>"
+capture program drop tl_twins
+program define tl_twins
+    args cset con
+    capture drop s_eb
+    capture drop w
+    capture drop _e_*
+    scalar tl_ok = 0
+    quietly gen byte s_eb = 1
+    forvalues pass = 1/2 {
+        foreach v of local cset {
+            quietly levelsof `v' if s_eb == 1, local(lv)
+            foreach l of local lv {
+                quietly count if s_eb == 1 & `v' == `l' & tr == 1
+                local c1 = r(N)
+                quietly count if s_eb == 1 & `v' == `l' & tr == 0
+                local c0 = r(N)
+                if `c1' == 0 | `c0' == 0 {
+                    di as text "    `v' = `l' only in one group (change `c1', twins `c0'), dropped"
+                    quietly replace s_eb = 0 if `v' == `l'
+                }
+            }
+        }
+    }
+    local xv ""
+    foreach v of local cset {
+        quietly levelsof `v' if s_eb == 1, local(lv)
+        local first = 1
+        foreach l of local lv {
+            if `first' == 0 {
+                quietly gen byte _e_`v'_`l' = (`v' == `l')
+                local xv "`xv' _e_`v'_`l'"
+            }
+            local first = 0
+        }
+    }
+    local xv "`xv' `con'"
+    quietly count if s_eb == 1 & tr == 1
+    local c1 = r(N)
+    quietly count if s_eb == 1 & tr == 0
+    local c0 = r(N)
+    quietly gen double w = .
+    if `c1' >= 10 & `c0' >= 10 {
+        mata: tl_eb("tr", "wt", "`xv'", "s_eb", "w")
+        local nx = wordcount("`xv'")
+        di as text "    `nx' conditions, change `c1', twins `c0', converged (1 = yes): " scalar(tl_ok)
+    }
+    else {
+        di as text "    change `c1', twins `c0': fewer than 10 persons"
+    }
+end
+
+* C3. Gap in the direction of the paper (in work minus not in work in the final year) for SMSD, 13 items and 7 household items
+*     Versions 1-3: change since t0 (with an equal start in t0 this is the gap in the final year), version 4: values of the final year
+*     s_out / s_in = value of those not in work / in work in the final year: observed for the persons whose status changes, for the twins observed value
+*     -/+ gap; P = average of both directions
+*     Usage: tl_gap <window> <comparison> <population> <version> <list of characteristics>
+capture program drop tl_gap
+program define tl_gap
+    args win comp pop ver chars
+    foreach y in smdp n13 hhdep {
+        capture drop dd
+        quietly gen double dd = `y'L
+        if `ver' != 4 quietly replace dd = `y'L - `y'0
+        quietly count if tr == 1 & !missing(dd)
+        local nc = r(N)
+        quietly count if inw == 0 & !missing(dd)
+        local no = r(N)
+        quietly count if inw == 1 & !missing(dd)
+        local ni = r(N)
+        quietly regress dd inw dir [pw = w], vce(cluster cl)
+        local b = _b[inw]
+        local se = _se[inw]
+        local pv = 2 * ttail(e(df_r), abs(`b' / `se'))
+        local so = 0
+        local sw = 0
+        forvalues d = 0/1 {
+            quietly summarize `y'L [aw = w] if tr == 1 & dir == `d'
+            if r(N) > 0 {
+                local m = r(mean)
+                local wd = r(sum_w)
+                if `d' == 1 {
+                    quietly summarize dd [aw = w] if dir == 1 & inw == 1
+                    local g = r(mean)
+                    quietly summarize dd [aw = w] if dir == 1 & inw == 0
+                    local m = `m' - (`g' - r(mean))
+                }
+                local so = `so' + `wd' * `m'
+                local sw = `sw' + `wd'
+            }
+        }
+        local so = `so' / `sw'
+        post tl_rob (`win') ("`comp'") ("`pop'") (`ver') ("`chars'") ("`y'") (`nc') (`no') (`ni') (`so') (`so' + `b') (`b') (`se') (`pv')
+    }
+end
+
+* C4. Balance in t0 over all characteristics of the long list plus deprivation, income, age, months (standardised differences; |d| < 0.1 = balanced)
+*     Usage: tl_bal <window> <comparison> <population> <version> <list>; weight w, ess = effective number of twins
 capture program drop tl_bal
 program define tl_bal
-    args W des pop met cats
-    capture drop tb_w
-    quietly gen double tb_w = mw1 + mw2 + mw3
-    quietly count if tr == 1 & tb_w > 0 & !missing(tb_w)
+    args win comp pop ver chars
+    quietly count if tr == 1
     local n1 = r(N)
-    capture drop tb_w2
-    quietly gen double tb_w2 = tb_w^2
-    quietly summarize tb_w if tr == 0 & tb_w > 0 & !missing(tb_w)
+    capture drop w2
+    quietly gen double w2 = w^2
+    quietly summarize w if tr == 0
     local n0 = r(N)
     local sw = r(sum)
-    quietly summarize tb_w2 if tr == 0 & tb_w > 0 & !missing(tb_w)
+    quietly summarize w2 if tr == 0
     local ess = (`sw')^2 / r(sum)
     local nv = 0
     local sum = 0
     local mx = 0
     local big = 0
-    foreach v in `cats' $CON {
-        local iscon = (strpos(" $CON ", " `v' ") > 0)
-        if `iscon' == 1 {
-            local lv "0"
-        }
-        else {
-            quietly levelsof `v' if s_d == 1, local(lv)
-        }
+    local dep "sm0 n130"
+    if `ver' == 4 local dep "hhdep0"
+    foreach v in $L_all st0 `dep' inc0c dag0 mwork0 {
+        local iscon = inlist("`v'", "n130", "hhdep0", "inc0c", "dag0", "mwork0")
+        local lv "0"
+        if `iscon' == 0 quietly levelsof `v', local(lv)
         foreach l of local lv {
             capture drop tb_x
-            if `iscon' == 1 {
-                quietly gen double tb_x = `v'
-            }
-            else {
-                quietly gen double tb_x = (`v' == `l')
-            }
-            quietly summarize tb_x [aw=wt] if s_d == 1 & tr == 1
+            if `iscon' == 1 quietly gen double tb_x = `v'
+            if `iscon' == 0 quietly gen double tb_x = (`v' == `l') if !missing(`v')
+            quietly summarize tb_x [aw = wt] if tr == 1
             local v1 = r(Var)
-            quietly summarize tb_x [aw=wt] if s_d == 1 & tr == 0
+            quietly summarize tb_x [aw = wt] if tr == 0
             local v0 = r(Var)
-            quietly summarize tb_x [aw=tb_w] if tb_w > 0 & !missing(tb_w) & tr == 1
+            quietly summarize tb_x [aw = w] if tr == 1
             local a1 = r(mean)
-            quietly summarize tb_x [aw=tb_w] if tb_w > 0 & !missing(tb_w) & tr == 0
+            quietly summarize tb_x [aw = w] if tr == 0
             local a0 = r(mean)
             local d = (`a1' - `a0') / sqrt((`v1' + `v0') / 2)
             if !missing(`d') {
@@ -414,487 +436,183 @@ program define tl_bal
                 local mx = max(`mx', abs(`d'))
                 if abs(`d') > 0.1 local ++big
             }
-            if `iscon' == 1 local d_`v' = `d'
+            if inlist("`v'", "n130", "hhdep0") local dd0 = `d'
         }
     }
-    post tl_balp (`W') ("`des'") ("`pop'") ("`met'") (`n1') (`n0') (`ess') (`nv') (`sum' / `nv') (`mx') (`big') (`d_dep0') (`d_inc0c') (`d_dag0')
-end
-
-* B4. Estimation: persons are stacked by wave of the event; twins enter with the weight of the event they are matched to
-*     Usage: tl_est <window> <design> <population> <method>
-capture program drop tl_est
-program define tl_est
-    args W des pop met
-    preserve
-    quietly keep if s_d == 1 & !missing(mw1, mw2, mw3) & mw1 + mw2 + mw3 > 0
-    quietly expand `W'
-    quietly bysort rid: gen byte es = _n
-    quietly gen double w = .
-    forvalues j = 1/`W' {
-        quietly replace w = mw`j' if es == `j'
-    }
-    quietly keep if w > 0 & !missing(w)
-    foreach y in smdp n13 hhdep aropp inc mwork {
-        * levels by calendar wave
-        forvalues k = 0/`W' {
-            foreach g in 1 0 {
-                quietly summarize `y'`k' [aw=w] if tr == `g'
-                local m`g' = .
-                if r(N) > 0 local m`g' = r(mean)
-                capture drop tg
-                quietly egen byte tg = tag(rid) if tr == `g' & !missing(`y'`k')
-                quietly count if tg == 1
-                local n`g' = r(N)
-            }
-            post tl_traj (`W') ("`des'") ("`pop'") ("`met'") ("`y'") (`k') (`n1') (`n0') (`m1') (`m0') (`m1' - `m0')
-        }
-        * baselines: t0 and last wave before the event
-        capture drop yb_t0
-        capture drop yb_last
-        quietly gen double yb_t0 = `y'0
-        quietly gen double yb_last = .
-        forvalues j = 1/`W' {
-            local a = `j' - 1
-            quietly replace yb_last = `y'`a' if es == `j'
-        }
-        foreach p in pre e0 e1 e2 post {
-            capture drop yy
-            quietly gen double yy = .
-            forvalues j = 1/`W' {
-                if "`p'" == "post" {
-                    capture drop yp
-                    local yl ""
-                    forvalues a = `j'/`W' {
-                        local yl "`yl' `y'`a'"
-                    }
-                    quietly egen double yp = rowmean(`yl')
-                    quietly replace yy = yp if es == `j'
-                }
-                else {
-                    local a = -1
-                    if "`p'" == "pre" & `j' >= 2 local a = `j' - 1
-                    if "`p'" == "e0" local a = `j'
-                    if "`p'" == "e1" local a = `j' + 1
-                    if "`p'" == "e2" local a = `j' + 2
-                    if `a' >= 1 & `a' <= `W' {
-                        quietly replace yy = `y'`a' if es == `j'
-                    }
-                }
-            }
-            foreach ty in did last level {
-                * last and level only for deprivation; in window 1 last = did
-                local run = 1
-                if "`ty'" == "last" & (`W' == 1 | "`p'" == "pre" | !inlist("`y'", "smdp", "n13", "hhdep")) local run = 0
-                if "`ty'" == "level" & ("`p'" == "pre" | "`y'" != "smdp") local run = 0
-                if `run' == 1 {
-                    capture drop dd
-                    capture drop yb
-                    quietly gen double yb = 0
-                    if "`ty'" == "did" quietly replace yb = yb_t0
-                    if "`ty'" == "last" quietly replace yb = yb_last
-                    quietly gen double dd = yy - yb
-                    * number of persons (twins are stacked by wave of the event, count each person once)
-                    capture drop tg
-                    quietly egen byte tg = tag(rid) if !missing(dd)
-                    quietly count if tr == 1 & tg == 1
-                    local nt = r(N)
-                    quietly count if tr == 0 & tg == 1
-                    local nc = r(N)
-                    local rc = 1
-                    if `nt' >= 10 & `nc' >= 10 {
-                        capture regress dd tr [pw=w], vce(cluster cl)
-                        local rc = _rc
-                    }
-                    if `rc' == 0 {
-                        local b = _b[tr]
-                        local se = _se[tr]
-                        local pv = 2 * ttail(e(df_r), abs(`b' / `se'))
-                        quietly summarize yy [aw=w] if tr == 1 & !missing(dd)
-                        local y1 = r(mean)
-                        local ys = .
-                        if "`ty'" != "level" {
-                            quietly summarize yb [aw=w] if tr == 1 & !missing(dd)
-                            local ys = r(mean)
-                        }
-                        local y0 = `y1' - (`b')
-                        local rel = .
-                        if `y0' > 0 local rel = 100 * (`b') / `y0'
-                        post tl_res (`W') ("`des'") ("`pop'") ("`met'") ("`y'") ("`ty'") ("`p'") (`nt') (`nc') (`ys') (`y1') (`y0') (`b') (`se') (`pv') (`rel')
-                    }
-                }
-            }
-        }
-    }
-    restore
+    post tl_balp (`win') ("`comp'") ("`pop'") (`ver') ("`chars'") (`n1') (`n0') (`ess') (`nv') (`sum' / `nv') (`mx') (`big') (`dd0')
 end
 
 *******************************************************************************************************************************************************************************************
-*** PART C: Matching and estimation by window, design and population
+*** PART D: Twins and gaps
 *******************************************************************************************************************************************************************************************
 
-tempfile f_n f_x f_res f_traj f_bal
-postfile tl_npost byte window str1 design str6 pop double(n_start n_event n_t1 n_t2 n_t3 n_stay n_other) using `f_n', replace
-postfile tl_xpost byte window str6 pop double(n_unemp n_educ n_unable n_house n_between n_parent n_retired n_back) using `f_x', replace
-postfile tl_res byte window str1 design str6 pop str9 method str6 outcome str5 type str4 time double(n_event n_twin y_start y_event y_counter diff se p rel) using `f_res', replace
-postfile tl_traj byte window str1 design str6 pop str9 method str6 outcome byte wave double(n_event n_twin m_event m_twin gap) using `f_traj', replace
-postfile tl_balp byte window str1 design str6 pop str9 method double(n_event n_twin ess n_var mean_d max_d n_above d_dep d_inc d_age) using `f_bal', replace
+tempfile f_case f_rob f_bal f_raw
+postfile tl_case byte window str1 comp str4 pop byte ver double(n_start n_change n_twin) using `f_case', replace
+postfile tl_rob byte window str1 comp str4 pop byte ver str6 chars str5 outcome double(n_change n_out n_in s_out s_in gap se p) using `f_rob', replace
+postfile tl_balp byte window str1 comp str4 pop byte ver str6 chars double(n_change n_twin ess n_var mean_d max_d n_above d_items) using `f_bal', replace
+postfile tl_raw str1 comp str4 pop str5 outcome double(n_out n_in out0 in0 outL inL) using `f_raw', replace
 
-forvalues W = 1/3 {
-
-    di _n(2) as result "################ WINDOW `W': t0 to t`W' ################"
-    use `base', clear
-    local q = `W' + 1
-    gen byte t = year - release + `W'
-    keep if inrange(t, 0, `W') & release >= 2018 + `W'
-    bysort release pid: egen double wt = max(cond(t == `W', RB06`q', .))
-    bysort release pid: gen byte n_t = _N
-    keep if n_t == `q' & wt > 0 & !missing(wt)
-    di _n as result "--- C1: persons 18-64 observed in all waves: valid SMSD (13 items) and household items by release and wave (count) ---"
-    table release t if inrange(dag, 18, 64), statistic(count smdp) statistic(count hhdep)
-
-    * One row per person and window
-    keep release pid cl t wt smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave
-    reshape wide smdp n13 hhdep arop aropp inc mwork anyw empl oldage_ben st dag age_grp sex hh_type hh4 educ region urban health_bad limit exper exp3 chron othw oth2 ub umon ret pleave, i(release pid) j(t)
-    gen long rid = _n
-    gen double inc0c = min(inc0, 300) if !missing(inc0)
-    gen double inc1c = min(inc1, 300) if !missing(inc1)
-    gen byte sm0 = 9
-    replace sm0 = 0 if smdp0 == 0
-    replace sm0 = 1 if smdp0 == 100
-    gen double dep0 = n130
-    if `W' == 3 replace dep0 = hhdep0
-
-    * Base sample: 18-64 in all waves, status known at all interviews, starting characteristics valid, no old-age benefits in t0
-    local stl ""
-    forvalues k = 0/`W' {
-        local stl "`stl' st`k'"
-    }
-    egen byte n_st = rownonmiss(`stl')
-    gen byte s_age = (dag0 >= 18 & dag`W' <= 64 & !missing(dag0, dag`W') & oldage_ben0 == 0 & !missing(inc0, arop0, anyw0, mwork0))
-    gen byte s_base = (s_age == 1 & n_st == `q' & !missing(dep0))
-    di _n as result "--- C2: persons 18-64 in the window, of these with known status at all interviews, of these with deprivation in t0 ---"
-    count if s_age == 1
-    count if s_age == 1 & n_st == `q'
-    count if s_base == 1
-
-    di _n as result "--- C2b: how many IWP / NEP are left (persons, windows can repeat): group in t0, status known, deprivation in t0 valid, same status at the interview ---"
-    gen byte grp0 = .
-    replace grp0 = 1 if s_age == 1 & arop0 == 1 & empl0 == 1
-    replace grp0 = 0 if s_age == 1 & arop0 == 1 & anyw0 == 0
-    foreach g in 1 0 {
-        quietly count if grp0 == `g'
-        local f1 = r(N)
-        quietly count if grp0 == `g' & n_st == `q'
-        local f2 = r(N)
-        quietly count if grp0 == `g' & s_base == 1
-        local f3 = r(N)
-        if `g' == 1 quietly count if grp0 == 1 & s_base == 1 & st0 == 1
-        if `g' == 0 quietly count if grp0 == 0 & s_base == 1 & inlist(st0, 3, 4, 5, 6)
-        local f4 = r(N)
-        if `g' == 1 di as text "IWP: `f1' -> `f2' -> `f3' -> `f4'"
-        if `g' == 0 di as text "NEP: `f1' -> `f2' -> `f3' -> `f4'"
-    }
-
-    * First exit from work after t0 (start group: employees in t0): first wave in which the person is not in work at the interview or was
-    * unemployed since the previous interview. xk = wave, xs = status at that interview, xu = unemployment in this wave,
-    * xr = retired, xp = parental leave. jk / js = first interview in work and status (start group: not in work in t0)
-    foreach v in xk xs xu xr xp jk js {
-        gen byte `v' = .
-    }
-    forvalues k = `W'(-1)1 {
-        replace xs = st`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
-        replace xu = (st`k' == 3 | ub`k' == 1) if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
-        replace xr = ret`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
-        replace xp = pleave`k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
-        replace xk = `k' if inlist(st`k', 3, 4, 5, 6) | ub`k' == 1
-        replace js = st`k' if inlist(st`k', 1, 2)
-        replace jk = `k' if inlist(st`k', 1, 2)
-    }
-
-    * Type of the first exit; in brackets the comparisons that use it
-    gen byte xt = 0 if missing(xk)
-    replace xt = 1 if xs == 3
-    replace xt = 2 if xs == 4
-    replace xt = 3 if xs == 5
-    replace xt = 4 if xs == 6
-    replace xt = 5 if inlist(xs, 1, 2) & xu == 1
-    replace xt = 6 if xs == 6 & xp == 1 & xu == 0
-    replace xt = 7 if xs == 6 & xr == 1
-    capture label drop xtlbl
-    label define xtlbl 0 "In work at all interviews" 1 "Unemployed (N, I)" 2 "Education (N)" 3 "Unable to work (N)" 4 "Household, care, other (N)" 5 "Unemployed in between (B)" 6 "Parental leave (none)" 7 "Retired (none)"
-    label values xt xtlbl
-
-    * tr = 1 person with the event, 0 = possible twin, missing = not in this comparison; ev = wave of the event
-    gen byte start_N = (s_base == 1 & empl0 == 1 & st0 == 1)
-    gen byte start_I = start_N
-    gen byte start_B = start_N
-    gen byte start_F = (s_base == 1 & anyw0 == 0 & inlist(st0, 3, 4, 5, 6) & pleave0 == 0)
-    foreach des in N I B {
-        gen byte tr_`des' = 0 if start_`des' == 1 & xt == 0
-        gen byte ev_`des' = xk
-    }
-    replace tr_N = 1 if start_N == 1 & inrange(xt, 1, 4)
-    replace tr_I = 1 if start_I == 1 & xt == 1
-    replace tr_B = 1 if start_B == 1 & xt == 5
-    gen byte tr_F = 0 if start_F == 1 & missing(jk)
-    replace tr_F = 1 if start_F == 1 & js == 1
-    gen byte ev_F = jk
-
-    di _n as result "--- C3: first exit from work after t0 by type, all and poor in t0 (unweighted) ---"
-    tab xt if start_N == 1, missing
-    tab xt if start_N == 1 & arop0 == 1, missing
-    foreach pop in poor lowinc all {
-        local cond "1 == 1"
-        if "`pop'" == "poor" local cond "arop0 == 1"
-        if "`pop'" == "lowinc" local cond "inc0 < 100 / 0.6"
-        forvalues x = 1/7 {
-            quietly count if start_N == 1 & xt == `x' & `cond'
-            local x`x' = r(N)
-        }
-        * left out of F: on parental leave in t0, in work again later (return to the job)
-        quietly count if s_base == 1 & anyw0 == 0 & pleave0 == 1 & js == 1 & `cond'
-        local x8 = r(N)
-        post tl_xpost (`W') ("`pop'") (`x1') (`x2') (`x3') (`x4') (`x5') (`x6') (`x7') (`x8')
-    }
-
-    di _n as result "--- C4: status in t0 and job finding (F), all and poor in t0 (unweighted) ---"
-    tab st0 tr_F if start_F == 1, missing
-    tab st0 tr_F if start_F == 1 & arop0 == 1, missing
-
-    tempfile win
-    quietly save `win'
-
-    foreach des in N I B F {
-        * gd = variable sets: L for the start group employees, F for the start group not in work
-        local gd "L"
-        if "`des'" == "F" local gd "F"
-        foreach pop in poor lowinc all {
-            use `win', clear
-            di _n as result "=== Window `W' | ${LBL_`des'} | population: `pop' ==="
-            local cond "1 == 1"
-            if "`pop'" == "poor" local cond "arop0 == 1"
-            if "`pop'" == "lowinc" local cond "inc0 < 100 / 0.6"
-            quietly gen byte tr = tr_`des' if `cond'
-            quietly gen byte ev = ev_`des' if `cond' & tr_`des' == 1
-            quietly gen byte s_d = !missing(tr)
-
-            * Number of cases
-            quietly count if start_`des' == 1 & `cond'
-            local ns = r(N)
-            quietly count if tr == 1
-            local n1 = r(N)
-            quietly count if tr == 0
-            local n0 = r(N)
-            forvalues k = 1/3 {
-                quietly count if tr == 1 & ev == `k'
-                local e`k' = r(N)
-            }
-            post tl_npost (`W') ("`des'") ("`pop'") (`ns') (`n1') (`e1') (`e2') (`e3') (`n0') (`ns' - `n1' - `n0')
-            di as text "start `ns' | event `n1' (t1 `e1', t2 `e2', t3 `e3') | keeps status `n0'"
-            if `n1' < 10 | `n0' < 10 {
-                di as error "Fewer than 10 persons - skipped"
-                continue
-            }
-
-            * Before matching (balance only)
-            quietly gen double mw1 = wt if s_d == 1
-            quietly gen double mw2 = 0 if s_d == 1
-            quietly gen double mw3 = 0 if s_d == 1
-            tl_bal `W' `des' `pop' before "${EX_`gd'_`pop'} ${CAT_`gd'_`pop'}"
-
-            * Without twins (window 1): how large is the gap, and how much of it was already there in t0?
-            if `W' == 1 tl_est `W' `des' `pop' raw
-
-            * One twin / three twins
-            quietly egen long tl_cell = group(${EX_`gd'_`pop'}) if s_d == 1, missing
-            foreach k in 1 3 {
-                forvalues j = 1/3 {
-                    quietly replace mw`j' = .
+* Each run: window, population, version
+foreach run in "1 poor 1" "1 poor 2" "1 poor 3" "1 poor 4" "1 both 1" "1 both 2" "1 both 3" "1 both 4" "2 poor 4" "3 poor 4" {
+    local W : word 1 of `run'
+    local pop : word 2 of `run'
+    local ver : word 3 of `run'
+    foreach comp in N F {
+        use `wide`W'', clear
+        quietly keep if !missing(tr_`comp')
+        if "`pop'" == "both" quietly keep if arop0 == 1
+        if `ver' < 4 quietly keep if !missing(n130)
+        quietly gen byte tr = tr_`comp'
+        * inw = in work in the final year, dir = direction (0 = N, 1 = F)
+        quietly gen byte inw = cond("`comp'" == "N", 1 - tr, tr)
+        quietly gen byte dir = ("`comp'" == "F")
+        quietly count if tr == 1
+        local n1 = r(N)
+        quietly count if tr == 0
+        local n0 = r(N)
+        post tl_case (`W') ("`comp'") ("`pop'") (`ver') (`n1' + `n0') (`n1') (`n0')
+        di _n as result "=== window `W' | ${LBL_`comp'} | `pop' | version `ver': change `n1', twins `n0' ==="
+        * Without twins: SMSD and items in t0 and in the final year
+        if `W' == 1 & `ver' == 1 {
+            foreach y in smdp n13 {
+                forvalues g = 0/1 {
+                    quietly count if inw == `g'
+                    local m`g' = r(N)
+                    quietly summarize `y'0 [aw = wt] if inw == `g'
+                    local a`g' = r(mean)
+                    quietly summarize `y'L [aw = wt] if inw == `g'
+                    local b`g' = r(mean)
                 }
-                mata: tl_match("tr", "ev", "wt", "cl", "tl_cell", "${CAT_`gd'_`pop'}", "$CON", "$SCA", `k', "s_d", "mw1 mw2 mw3")
-                quietly count if tr == 1 & mw1 + mw2 + mw3 == 0
-                di as text "twin`k': persons with the event without a twin: " r(N)
-                quietly count if tr == 1 & mw1 + mw2 + mw3 > 0 & !missing(mw1, mw2, mw3)
-                if r(N) >= 10 {
-                    tl_bal `W' `des' `pop' twin`k' "${EX_`gd'_`pop'} ${CAT_`gd'_`pop'}"
-                    tl_est `W' `des' `pop' twin`k'
-                }
-            }
-
-            * Entropy balancing: eb (main: equal start), eb_inc (also equal income in t1, window 1), eb_nodep (change only).
-            * If eb does not converge with all characteristics, all versions use the medium list (ebm...), then the short list (ebs...).
-            * ebok = list that converged in the main version (0 = none yet, 1 all characteristics, 2 medium, 3 short)
-            local ebok = 0
-            foreach met in eb eb_inc eb_nodep ebm ebm_inc ebm_nodep ebs ebs_inc ebs_nodep {
-                local fam = cond(substr("`met'", 1, 3) == "ebm", 2, cond(substr("`met'", 1, 3) == "ebs", 3, 1))
-                local ismain = inlist("`met'", "eb", "ebm", "ebs")
-                local isinc = inlist("`met'", "eb_inc", "ebm_inc", "ebs_inc")
-                local isnod = inlist("`met'", "eb_nodep", "ebm_nodep", "ebs_nodep")
-                if `ebok' == 0 & `ismain' == 0 continue
-                if `ebok' > 0 & `fam' != `ebok' continue
-                if `isinc' == 1 & `W' > 1 continue
-                local cset "${EBC_`gd'_`pop'}"
-                local con "$CON"
-                if `fam' == 2 local cset "${EBM_`gd'}"
-                if `fam' == 3 {
-                    local cset "${EBS_`gd'}"
-                    local con "dep0 inc0c dag0"
-                }
-                if "`met'" == "ebm" di as text "  Too few events for all characteristics: medium list for all versions"
-                if "`met'" == "ebs" di as text "  Too few events for the medium list: short list for all versions"
-                if `isinc' == 1 {
-                    local cset "`cset' arop1"
-                    local con "`con' inc1c"
-                }
-                if `isnod' == 1 {
-                    local cset = subinword("`cset'", "sm0", "", 1)
-                    local con = subinword("`con'", "dep0", "", 1)
-                }
-                * categories that occur in only one group are dropped first (as in 4.5), two passes
-                capture drop s_eb
-                quietly gen byte s_eb = s_d
-                if `isinc' == 1 quietly replace s_eb = 0 if missing(inc1c, arop1)
-                forvalues pass = 1/2 {
-                    foreach v in `cset' {
-                        quietly levelsof `v' if s_eb == 1, local(lv)
-                        foreach l of local lv {
-                            quietly count if s_eb == 1 & `v' == `l' & tr == 1
-                            local c1 = r(N)
-                            quietly count if s_eb == 1 & `v' == `l' & tr == 0
-                            local c0 = r(N)
-                            if `c1' == 0 | `c0' == 0 {
-                                di as text "  `met': `v' = `l' only in one group (event `c1', twins `c0'), dropped"
-                                quietly replace s_eb = 0 if `v' == `l'
-                            }
-                        }
-                    }
-                }
-                quietly count if s_eb == 1 & tr == 1
-                local c1 = r(N)
-                quietly count if s_eb == 1 & tr == 0
-                local c0 = r(N)
-                if `c1' < 10 | `c0' < 10 {
-                    di as error "`met': fewer than 10 persons left - skipped"
-                    continue
-                }
-                capture drop _e_*
-                local xv ""
-                foreach v in `cset' {
-                    quietly levelsof `v' if s_eb == 1, local(lv)
-                    local first = 1
-                    foreach l of local lv {
-                        if `first' == 0 {
-                            quietly gen byte _e_`v'_`l' = (`v' == `l')
-                            local xv "`xv' _e_`v'_`l'"
-                        }
-                        local first = 0
-                    }
-                }
-                local xv "`xv' `con'"
-                local nx = wordcount("`xv'")
-                di as text "  `met': `nx' conditions | persons with the event `c1' | twins `c0'"
-                capture drop mw_eb
-                quietly gen double mw_eb = .
-                mata: tl_eb("tr", "wt", "`xv'", "s_eb", "mw_eb")
-                if scalar(tl_ok) != 1 {
-                    di as error "`met': did not converge (largest remaining imbalance " %9.2e scalar(tl_mg) ") - no results"
-                    continue
-                }
-                if `ismain' == 1 local ebok = `fam'
-                * twins get the waves of the event in the same shares as the persons with the event
-                quietly summarize wt if s_eb == 1 & tr == 1
-                local wsum = r(sum)
-                forvalues j = 1/3 {
-                    quietly summarize wt if s_eb == 1 & tr == 1 & ev == `j'
-                    local sh = 0
-                    if r(N) > 0 local sh = r(sum) / `wsum'
-                    quietly replace mw`j' = .
-                    quietly replace mw`j' = mw_eb * `sh' if s_eb == 1 & tr == 0
-                    quietly replace mw`j' = cond(ev == `j', wt, 0) if s_eb == 1 & tr == 1
-                }
-                tl_bal `W' `des' `pop' `met' "${EX_`gd'_`pop'} ${CAT_`gd'_`pop'}"
-                tl_est `W' `des' `pop' `met'
+                post tl_raw ("`comp'") ("`pop'") ("`y'") (`m0') (`m1') (`a0') (`a1') (`b0') (`b1')
             }
         }
+        * Twins: all characteristics, if necessary the medium and then the short list
+        local li_`comp' ""
+        foreach li in all medium short {
+            if "`li_`comp''" != "" continue
+            di as text "  list: `li'"
+            local cset "${L_`li'}"
+            local con "inc0c dag0 mwork0"
+            if "`li'" == "short" local con "inc0c dag0"
+            if "`comp'" == "F" local cset "`cset' st0"
+            if inlist(`ver', 1, 2) local cset "`cset' sm0"
+            if inlist(`ver', 1, 2) local con "`con' n130"
+            if `ver' == 4 local con "`con' hhdep0"
+            if inlist(`ver', 2, 4) local con "`con' incL"
+            tl_twins "`cset'" "`con'"
+            if scalar(tl_ok) == 1 local li_`comp' "`li'"
+        }
+        if "`li_`comp''" != "" {
+            quietly keep if w > 0 & !missing(w)
+            tl_bal `W' `comp' `pop' `ver' `li_`comp''
+            tl_gap `W' `comp' `pop' `ver' `li_`comp''
+            tempfile s_`comp'
+            quietly save `s_`comp''
+        }
+    }
+    * P: both directions together, with an own level for each direction
+    if "`li_N'" != "" & "`li_F'" != "" {
+        use `s_N', clear
+        append using `s_F'
+        local li "mixed"
+        if "`li_N'" == "`li_F'" local li "`li_N'"
+        tl_gap `W' P `pop' `ver' `li'
     }
 }
 
-postclose tl_npost
-postclose tl_xpost
-postclose tl_res
-postclose tl_traj
+postclose tl_case
+postclose tl_rob
 postclose tl_balp
+postclose tl_raw
 
 *******************************************************************************************************************************************************************************************
-*** PART D: Output - details first (E1-E4), then the robustness tables R1-R5
+*** PART E: Output (the Excel file is written from scratch; tables R1-R3 at the end of the log)
 *******************************************************************************************************************************************************************************************
 
-* D1. Details (the Excel file is written from scratch, so that no sheets of earlier versions are left)
-use `f_n', clear
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("n") firstrow(variables) replace
-gen byte o_des = cond(design == "N", 1, cond(design == "I", 2, cond(design == "B", 3, 4)))
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-sort o_des o_pop window
-format n_* %7.0f
-di _n as result "=== E1: Number of persons: start in t0, event (total and by wave), twins (status unchanged), in no group ==="
-di as text "N = not in work at the interview, I = unemployed at the interview, B = unemployed in between but in work again at the interview, F = finds a job"
-di as text "window 1 = t0-t1, 2 = t0-t2, 3 = t0-t3"
-list design pop window n_start n_event n_t1 n_t2 n_t3 n_stay n_other, noobs sepby(o_des o_pop) abbreviate(10)
-
-use `f_x', clear
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("exits", replace) firstrow(variables)
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-sort o_pop window
-format n_* %7.0f
-di _n as result "=== E2: First exit from work after t0 by type (start group: employees in t0) ==="
-di as text "n_unemp = unemployed (N, I) | n_educ, n_unable, n_house = education, unable to work, household / care / other (N) | n_between = unemployed in between, in work again (B)"
-di as text "n_parent, n_retired = parental leave, retired (in no group) | n_back = on parental leave in t0 and back in the job later (left out of F)"
-list pop window n_unemp n_educ n_unable n_house n_between n_parent n_retired n_back, noobs sepby(o_pop) abbreviate(10)
+use `f_case', clear
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("cases") firstrow(variables) replace
+gen byte o_pop = cond(pop == "poor", 1, 2)
+gen byte o_comp = cond(comp == "N", 1, 2)
+sort window o_pop o_comp ver
+format n_* %6.0f
+di _n as result "=== E1: Number of poor persons: work status changes, twins ==="
+di as text "window 1 = t0-t1, 2 = t0-t2, 3 = t0-t3 | poor = poor in the final year, both = poor in t0 and in the final year"
+di as text "comp: N = employee -> not in work, F = not in work -> employee | ver 1 = 13 items valid in t0 (same persons in 2 and 3), 4 = 7 household items"
+list window pop comp ver n_start n_change n_twin if inlist(ver, 1, 4), noobs sepby(window o_pop) abbreviate(10)
 
 use `f_bal', clear
 export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("balance", replace) firstrow(variables)
-gen byte o_des = cond(design == "N", 1, cond(design == "I", 2, cond(design == "B", 3, 4)))
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-sort window o_des o_pop method
-format n_event n_twin ess n_var n_above %6.0f
-format mean_d max_d d_dep d_inc d_age %7.3f
-di _n as result "=== E3: Balance in t0, window 1 (standardised differences; |d| < 0.1 = balanced); ess = effective number of twins ==="
-di as text "before = without twins | d_dep, d_inc, d_age = number of items lacking, income position, age | all windows: Excel, sheet balance"
-list design pop method n_event n_twin ess n_var mean_d max_d n_above d_dep d_inc d_age if window == 1, noobs sepby(o_des o_pop) abbreviate(10)
+gen byte o_pop = cond(pop == "poor", 1, 2)
+gen byte o_comp = cond(comp == "N", 1, 2)
+sort window o_pop o_comp ver
+format n_change n_twin ess n_var n_above %6.0f
+format mean_d max_d d_items %7.3f
+di _n as result "=== E2: Balance in t0 after reweighting (standardised differences, |d| < 0.1 = balanced) ==="
+di as text "ess = effective number of twins | d_items = number of items lacking in t0 (version 3: not balanced on purpose; version 4: 7 household items)"
+list window pop comp ver chars n_change n_twin ess n_var mean_d max_d n_above d_items, noobs sepby(window o_pop o_comp) abbreviate(10)
 
-use `f_res', clear
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("results", replace) firstrow(variables)
-gen byte o_des = cond(design == "N", 1, cond(design == "I", 2, cond(design == "B", 3, 4)))
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-sort o_des o_pop window outcome time
-format n_event n_twin %6.0f
-format y_start y_event y_counter diff se %8.2f
+use `f_rob', clear
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("all", replace) firstrow(variables)
+gen str1 part = "B"
+replace part = "C" if pop == "both"
+replace part = "D" if window > 1
+gen byte o_comp = cond(comp == "P", 1, cond(comp == "N", 2, 3))
+gen str36 version = "1 equal start in t0"
+replace version = "2 as 1 + equal income in final year" if ver == 2
+replace version = "3 change since t0 only" if ver == 3
+replace version = "4 as 2, 7 household items in t0" if ver == 4
+gen double lo = gap - 1.96 * se
+gen double hi = gap + 1.96 * se
+gen double pct = 100 * gap / s_out if s_out > 0
+gen double detect = 2.8 * se
+tempfile f_b
+quietly save `f_b'
+
+* R3: without twins, SMSD and items in t0 and t1
+use `f_raw', clear
+gen byte o_pop = cond(pop == "poor", 1, 2)
+gen double gap0 = in0 - out0
+gen double gapL = inL - outL
+gen double change = gapL - gap0
+sort outcome o_pop comp
+format n_out n_in %6.0f
+format out0 in0 gap0 outL inL gapL change %8.2f
+di _n as result "=== R3: WITHOUT TWINS, poor only, window t0-t1: values in t0 and t1 by work status in t1 ==="
+di as text "out / in = not in work / in work in t1, 0 = value in t0, L = value in t1 | gap = in work minus not in work | smdp = SMSD in %, n13 = number of items lacking"
+list outcome pop comp n_out n_in out0 in0 gap0 outL inL gapL change, noobs sepby(outcome o_pop) abbreviate(10)
+drop o_pop
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R3_before", replace) firstrow(variables)
+
+* R2: number of items lacking
+use `f_b', clear
+keep if outcome == "n13"
+sort part window o_comp ver
+format n_change n_out n_in %6.0f
+format s_out s_in gap lo hi detect %7.2f
+format pct %7.1f
 format p %6.4f
-di _n as result "=== E4: What happens to income and work after the exit (N, equal start) ==="
-di as text "aropp = income poverty in %, inc = income in % of the threshold, mwork = months worked; all refer to the calendar year before the interview and react one wave later"
-di as text "y_start = before, y_event = after, y_counter = twins | time: post = all waves from the exit on, e0 = wave of the exit, e1 = one wave later"
-list pop window outcome time n_event y_start y_event y_counter diff se p if design == "N" & window <= 2 & type == "did" & inlist(time, "e0", "e1", "post") & !(window == 1 & time == "e0") & !(window == 2 & time == "post") & inlist(outcome, "aropp", "inc", "mwork") & inlist(method, "eb", "ebm", "ebs"), noobs sepby(o_pop window) abbreviate(10)
+di _n as result "=== R2: NUMBER OF ITEMS LACKING (13), POOR ONLY: in work minus not in work in the final year, equal in t0 ==="
+list part window pop comp version chars n_change n_out n_in s_out s_in gap lo hi p pct detect, noobs sepby(part window o_comp) abbreviate(10)
+keep part window pop comp version chars n_change n_out n_in s_out s_in gap lo hi p pct detect
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R2_items", replace) firstrow(variables)
 
-use `f_traj', clear
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("traj", replace) firstrow(variables)
-
-
-* D2. Robustness tables. Direction as in the paper: gap = in work minus not in work (like IWP minus NEP), % relative to the persons not in work
-* Part A of R1: main result and cross-sectional twins from 4.5 (skipped if the sheet does not exist)
+* R1: SMSD. Part A = main result and cross-sectional twins from 4.5 (skipped if the sheet does not exist)
 local hasa = 0
 capture import excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Twin_results") firstrow clear
 if _rc == 0 {
     keep if inlist(method, "logit_all", "eb") & inlist(set, 1, 2)
     gen str1 part = "A"
-    gen str34 version = "Model 3 (paper)"
+    gen str36 version = "Model 3 (paper)"
     replace version = "Twins, variables of Model 3" if method == "eb" & set == 1
     replace version = "Model 4 (paper, + health)" if method == "logit_all" & set == 2
     replace version = "Twins, variables of Model 4" if method == "eb" & set == 2
-    gen str6 pop = "poor"
+    gen str4 pop = "poor"
+    gen str1 comp = ""
     gen str6 chars = ""
-    gen byte o_des = 0
-    gen byte o_pop = 1
-    gen byte o_var = 2 * set - (method == "logit_all")
+    gen byte window = 0
+    gen byte o_comp = 0
+    gen byte ver = 2 * set - (method == "logit_all")
+    gen double n_change = .
     rename n_nep n_out
     rename n_iwp n_in
     rename s_nep s_out
@@ -906,127 +624,30 @@ if _rc == 0 {
     gen double p = p_adj
     gen double pct = rel_adj
     gen double detect = 2.8 * pp_adj_se
-    keep part version pop chars o_des o_pop o_var n_out n_in s_out s_in gap lo hi p pct detect
+    keep part window pop comp version chars ver o_comp n_change n_out n_in s_out s_in gap lo hi p pct detect
     tempfile f_a
     quietly save `f_a'
     local hasa = 1
 }
 if `hasa' == 0 di as error "05_Deprivation_Results.xlsx, sheet Twin_results not found: run 4.5 first. R1 is shown without part A."
-
-use `f_res', clear
-keep if substr(method, 1, 2) == "eb"
-gen byte o_des = cond(design == "N", 1, cond(design == "I", 2, cond(design == "B", 3, 4)))
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-gen byte o_var = 1
-replace o_var = 2 if strpos(method, "_inc") > 0
-replace o_var = 3 if strpos(method, "_nodep") > 0
-gen str6 chars = "all"
-replace chars = "medium" if substr(method, 1, 3) == "ebm"
-replace chars = "short" if substr(method, 1, 3) == "ebs"
-gen str1 part = "B"
-gen str34 version = "equal start"
-replace version = "equal start + equal income in t1" if o_var == 2
-replace version = "change since t0 only" if o_var == 3
-gen double s_out = cond(design == "F", y_counter, y_event)
-gen double s_in = cond(design == "F", y_event, y_counter)
-gen double n_out = cond(design == "F", n_twin, n_event)
-gen double n_in = cond(design == "F", n_event, n_twin)
-gen double gap = s_in - s_out
-gen double lo = gap - 1.96 * se
-gen double hi = gap + 1.96 * se
-gen double pct = 100 * gap / s_out if s_out > 0
-gen double detect = 2.8 * se
-tempfile f_b
-quietly save `f_b'
-
-* R5 first (smaller table), R1-R4 at the very end of the log
-keep if design == "N" & window >= 2 & o_var != 2 & inlist(pop, "lowinc", "all") & inlist(outcome, "smdp", "hhdep")
-keep if (time == "pre" & type == "did") | (inlist(time, "e0", "e1", "e2") & type == "last")
-keep pop window outcome version o_pop o_var time gap p
-reshape wide gap p, i(o_pop pop window outcome o_var version) j(time) string
-foreach v in gappre ppre gape0 pe0 gape1 pe1 gape2 pe2 {
-    capture confirm variable `v'
-    if _rc != 0 gen double `v' = .
-}
-sort o_pop outcome window o_var
-format gappre gape0 gape1 gape2 %7.2f
-format ppre pe0 pe1 pe2 %6.3f
-di _n as result "=== R5: BEFORE AND AFTER THE EXIT (N), gap in work minus not in work, windows 2 and 3 ==="
-di as text "gappre = last wave before the exit (change since t0): should be ~0, otherwise the groups drifted apart before the exit"
-di as text "gape0 / gape1 / gape2 = wave of the exit / one / two waves later, change since the last wave before the exit | p = p-value"
-di as text "smdp = SMSD in pp, hhdep = number of household items lacking (7); poor: too few cases, see Excel (sheet results)"
-list pop outcome window version gappre ppre gape0 pe0 gape1 pe1 gape2 pe2, noobs sepby(o_pop outcome) abbreviate(10)
-keep pop outcome window version gappre ppre gape0 pe0 gape1 pe1 gape2 pe2
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R5_time", replace) firstrow(variables)
-
-* R4: gap without twins in t0 and t1 (same persons)
-use `f_traj', clear
-keep if window == 1 & method == "raw" & inlist(design, "N", "I") & inlist(outcome, "smdp", "n13") & wave <= 1
-gen byte o_des = cond(design == "N", 1, cond(design == "I", 2, cond(design == "B", 3, 4)))
-gen byte o_pop = cond(pop == "poor", 1, cond(pop == "lowinc", 2, 3))
-gen double s_out = m_event
-gen double s_in = m_twin
-replace gap = s_in - s_out
-keep design pop outcome wave o_des o_pop s_out s_in gap
-reshape wide s_out s_in gap, i(o_des design o_pop pop outcome) j(wave)
-gen double change = gap1 - gap0
-gen double share0 = 100 * gap0 / gap1 if gap0 < 0 & gap1 < 0
-sort outcome o_des o_pop
-format s_out0 s_in0 gap0 s_out1 s_in1 gap1 change %8.2f
-format share0 %6.0f
-di _n as result "=== R4: WITHOUT TWINS: how much of the gap was already there in t0? (window 1, same persons) ==="
-di as text "s_out / s_in = persons who are not in work / in work in t1, 0 = value in t0, 1 = value in t1 | gap = in work minus not in work"
-di as text "share0 = share of the gap in t1 that was already there in t0, in % (above 100 = the gap became smaller) | smdp = SMSD in %, n13 = number of items lacking (13)"
-list outcome design pop s_out0 s_in0 gap0 s_out1 s_in1 gap1 change share0, noobs sepby(outcome o_des) abbreviate(10)
-drop o_des o_pop
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R4_before", replace) firstrow(variables)
-
-* R3: other comparisons
 use `f_b', clear
-keep if window == 1 & time == "post" & type == "did" & design != "N" & o_var != 2 & inlist(outcome, "smdp", "n13")
-sort outcome o_des o_pop o_var
-format n_out n_in %6.0f
-format s_out s_in gap lo hi detect %7.2f
-format pct %7.1f
-format p %6.4f
-di _n as result "=== R3: OTHER COMPARISONS, window 1, gap in work minus not in work ==="
-di as text "I = unemployed at the interview (paper: NEP only unemployed) | B = unemployed in between, but in work again at the interview (expected: no gap) | F = finds a job"
-di as text "B: s_out / n_out = persons with the interruption, s_in / n_in = persons without | smdp = SMSD in pp, n13 = number of items lacking (13)"
-list outcome design pop version chars n_out n_in s_out s_in gap lo hi p pct detect, noobs sepby(outcome o_des) abbreviate(10)
-keep outcome design pop version chars n_out n_in s_out s_in gap lo hi p pct detect
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R3_other", replace) firstrow(variables)
-
-* R2: main comparison, number of items lacking
-use `f_b', clear
-keep if window == 1 & time == "post" & type == "did" & design == "N" & outcome == "n13"
-sort o_pop o_var
-format n_out n_in %6.0f
-format s_out s_in gap lo hi detect %7.2f
-format pct %7.1f
-format p %6.4f
-di _n as result "=== R2: MAIN COMPARISON, NUMBER OF ITEMS LACKING (13 items), window 1, gap in work minus not in work ==="
-list version pop chars n_out n_in s_out s_in gap lo hi p pct detect, noobs sepby(o_pop) abbreviate(10)
-keep version pop chars n_out n_in s_out s_in gap lo hi p pct detect
-export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R2_items", replace) firstrow(variables)
-
-* R1: main result of the paper, twins in the cross-section (A) and twins over time (B)
-use `f_b', clear
-keep if window == 1 & time == "post" & type == "did" & design == "N" & outcome == "smdp"
-keep part version pop chars o_des o_pop o_var n_out n_in s_out s_in gap lo hi p pct detect
+keep if outcome == "smdp"
+keep part window pop comp version chars ver o_comp n_change n_out n_in s_out s_in gap lo hi p pct detect
 if `hasa' == 1 append using `f_a'
-sort part o_pop o_var
-format n_out n_in %6.0f
+sort part window o_comp ver
+format n_change n_out n_in %6.0f
 format s_out s_in gap lo hi detect %7.2f
 format pct %7.1f
 format p %6.4f
-di _n as result "=== R1: SMSD GAP, MAIN RESULT AND TWINS: in work minus not in work, in pp ==="
-di as text "A = cross-section: IWP minus NEP (all poor) | B = over time: employees who were equal in t0; not in work at the interview in t1 minus in work"
-di as text "s_out / s_in = SMSD in % of those not in work / in work | gap with 95% CI (lo, hi) | pct = gap in % of s_out"
-di as text "B: equal start = upper value, change since t0 only = lower value, the true gap should lie between them"
-di as text "detect = smallest gap that would be found with 80% probability: if it is larger than the gap of the paper, a non-significant result does not speak against the paper"
-list part version pop chars n_out n_in s_out s_in gap lo hi p pct detect, noobs sepby(part o_pop) abbreviate(10)
-keep part version pop chars n_out n_in s_out s_in gap lo hi p pct detect
-order part version pop chars
+di _n as result "=== R1: SMSD GAP, POOR ONLY: in work minus not in work, in pp ==="
+di as text "A = cross-section: IWP minus NEP (main result and twins from 4.5) | B = over time t0-t1 (MAIN) | C = as B, poor in both years | D = over time t0-t2 and t0-t3"
+di as text "B-D: IWP minus NEP in the final year, persons who were equal in t0 | comp: P = all changes of the work status (MAIN), N = employee -> not in work, F = not in work -> employee"
+di as text "s_out / s_in = SMSD in % of those not in work / in work | lo, hi = 95% CI | pct = gap in % of s_out | detect = smallest gap that would be found with 80% probability"
+di as text "How to read B-D: CI below 0 = supports the paper | CI contains 0 and the gap of the paper = no statement possible | CI contains 0 but not the gap of the paper = a gap of this size does not appear"
+di as text "Row missing in B-D: too few persons for this comparison | P needs both directions"
+list part window pop comp version chars n_change n_out n_in s_out s_in gap lo hi p pct detect, noobs sepby(part window o_comp) abbreviate(10)
+keep part window pop comp version chars n_change n_out n_in s_out s_in gap lo hi p pct detect
+order part window pop comp version chars
 export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/L08_Twins.xlsx", sheet("R1_main", replace) firstrow(variables)
 
 di as result "=== FERTIG ==="

@@ -278,10 +278,13 @@ void twin_eb(string scalar grpv, string scalar wgtv, string scalar xv, string sc
 end
 
 * C3. Gap in the matched / reweighted sample: raw and regression-adjusted, in pp and in % of the NEP value
-*     Usage: twin_gap <matching weight> "<controls for the adjustment>"
+*     Usage: twin_gap <matching weight> "<categorical controls>" "<continuous controls>"
+*     The controls of the adjusted regression are centred at the mean of the IWP Employees. The constant is then the predicted SMSD
+*     rate of the NEP at the characteristics of the IWP Employees, so the % value needs no margins command (margins with
+*     "if smd_grp == 1" returned no value for the NEP, error of the first run on 15.12.).
 capture program drop twin_gap
 program define twin_gap, rclass
-    args mw ctrl
+    args mw cats cons
     quietly count if `mw' > 0 & !missing(`mw') & smd_grp == 1
     return scalar n1 = r(N)
     quietly count if `mw' > 0 & !missing(`mw') & smd_grp == 0
@@ -305,17 +308,37 @@ program define twin_gap, rclass
     matrix `V' = r(V)
     return scalar rel = `b'[1, 1]
     return scalar rel_se = sqrt(`V'[1, 1])
-    * adjusted for the remaining differences between twins
-    quietly regress smd i.smd_grp `ctrl' [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
+    * adjusted for the remaining differences between twins: controls centred at the IWP mean
+    capture drop tc_*
+    local cx ""
+    local j = 0
+    foreach v of local cats {
+        quietly levelsof `v' if `mw' > 0 & !missing(`mw'), local(lv)
+        foreach l of local lv {
+            local ++j
+            quietly gen double tc_`j' = (`v' == `l')
+            local cx "`cx' tc_`j'"
+        }
+    }
+    foreach v of local cons {
+        local ++j
+        quietly gen double tc_`j' = `v'
+        local cx "`cx' tc_`j'"
+    }
+    foreach c of local cx {
+        quietly summarize `c' [aw=`mw'] if `mw' > 0 & !missing(`mw') & smd_grp == 1
+        quietly replace `c' = `c' - r(mean)
+    }
+    quietly regress smd i.smd_grp `cx' [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
     return scalar app = 100 * _b[1.smd_grp]
     return scalar ase = 100 * _se[1.smd_grp]
     return scalar ap = 2 * ttail(e(df_r), abs(_b[1.smd_grp] / _se[1.smd_grp]))
-    quietly margins smd_grp if smd_grp == 1, noestimcheck post
-    quietly nlcom (rel: 100 * (_b[1.smd_grp] / _b[0bn.smd_grp] - 1))
+    quietly nlcom (rel: 100 * _b[1.smd_grp] / _b[_cons])
     matrix `b' = r(b)
     matrix `V' = r(V)
     return scalar arel = `b'[1, 1]
     return scalar arel_se = sqrt(`V'[1, 1])
+    capture drop tc_*
 end
 
 * C4. Logit as in the paper on the same sample, averaged over both groups (as in the paper) or over the IWP Employees only (ATT)
@@ -415,7 +438,7 @@ forvalues s = 1/4 {
         }
         mata: twin_match("smd_grp", "dwt", "hh_cl", "tw_cell", "${CAT`s'}", "${CON`s'}", "${SCA`s'}", `k', "s_tw", "mw_t`k'", "tw_nuse", "`qv'")
 
-        twin_gap mw_t`k' "${LOG`s'} c.dag"
+        twin_gap mw_t`k' "${EX`s'} ${CAT`s'}" "${CON`s'}"
         post twin_res (`s') ("${LBL`s'}") ("twin`k'") (r(n1)) (r(n0)) (r(ess)) (r(r1)) (r(r0)) (r(pp)) (r(se)) (r(p)) (r(rel)) (r(rel_se)) (r(app)) (r(ase)) (r(ap)) (r(arel)) (r(arel_se))
 
         * How similar are the twins?
@@ -482,7 +505,7 @@ forvalues s = 1/4 {
     mata: twin_eb("smd_grp", "dwt", "`xv'", "s_eb", "mw_eb")
     di as text "Entropy balancing: converged (1 = yes) " scalar(tw_ok) ", iterations " scalar(tw_it) ", largest remaining imbalance " %9.2e scalar(tw_mg)
     if scalar(tw_ok) != 1 di as error "Entropy balancing did not converge in set `s' - do not use the eb row"
-    twin_gap mw_eb "${LOG`s'} c.dag"
+    twin_gap mw_eb "${EX`s'} ${CAT`s'}" "${CON`s'}"
     post twin_res (`s') ("${LBL`s'}") ("eb") (r(n1)) (r(n0)) (r(ess)) (r(r1)) (r(r0)) (r(pp)) (r(se)) (r(p)) (r(rel)) (r(rel_se)) (r(app)) (r(ase)) (r(ap)) (r(arel)) (r(arel_se))
 
     * Balance before and after matching

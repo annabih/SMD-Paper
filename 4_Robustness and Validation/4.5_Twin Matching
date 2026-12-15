@@ -44,9 +44,18 @@
 *** Interpretation: matching only removes differences in observed variables, like the logit. Adjusted difference, not a causal
 ***   effect of employment.
 ***
-*** Parts: A setup | B variable sets | C programs | D matching and results | E output
+*** EXTENSIONS (variables as in set 1 = Model 3 and set 2 = Model 4)
+***   D2 months worked in the income reference year: 0 / 1-6 (NEP) and 7-11 / 12 (IWP Employees). Months cannot be a matching
+***      variable between IWP and NEP, but the groups can be split: does the gap depend on how many months a person worked?
+***      Also IWP Employees with 7-11 months vs. their twins among the IWP Employees with 12 months.
+***   D3 years in paid work (PL200) only for persons with a valid value: persons who never worked are not asked (codebook), so
+***      "missing" is mostly a group of its own among the NEP. Always without and with years on the same sample.
+***   Main method of the extensions: entropy balancing (exact balance); twin1 and the logit (ATT) as comparison.
+***
+*** Parts: A setup | B variable sets | C programs | D matching and results | D2 months worked | D3 years in paid work | E output
 *** Input: SILC_All_Years_Adjusted.dta (script 1.3)
-*** Output: Twin_Matching_log.txt, sheets Twin_results, Twin_quality, Twin_balance in 05_Deprivation_Results.xlsx
+*** Output: Twin_Matching_log.txt, sheets Twin_results, Twin_quality, Twin_balance, Twin_months, Twin_ext in
+***   05_Deprivation_Results.xlsx
 *** Requires: no additional packages
 *******************************************************************************************************************************************************************************************
 
@@ -282,28 +291,29 @@ end
 *     The controls of the adjusted regression are centred at the mean of the IWP Employees. The constant is then the predicted SMSD
 *     rate of the NEP at the characteristics of the IWP Employees, so the % value needs no margins command (margins with
 *     "if smd_grp == 1" returned no value for the NEP, error of the first run on 15.12.).
+*     Groups: tw_g (1 = target group, 0 = pool of twins), set by twin_def (C6)
 capture program drop twin_gap
 program define twin_gap, rclass
     args mw cats cons
-    quietly count if `mw' > 0 & !missing(`mw') & smd_grp == 1
+    quietly count if `mw' > 0 & !missing(`mw') & tw_g == 1
     return scalar n1 = r(N)
-    quietly count if `mw' > 0 & !missing(`mw') & smd_grp == 0
+    quietly count if `mw' > 0 & !missing(`mw') & tw_g == 0
     return scalar n0 = r(N)
     tempvar w2
     quietly gen double `w2' = `mw' ^ 2
-    quietly summarize `mw' if `mw' > 0 & !missing(`mw') & smd_grp == 0
+    quietly summarize `mw' if `mw' > 0 & !missing(`mw') & tw_g == 0
     local sw = r(sum)
-    quietly summarize `w2' if `mw' > 0 & !missing(`mw') & smd_grp == 0
+    quietly summarize `w2' if `mw' > 0 & !missing(`mw') & tw_g == 0
     return scalar ess = `sw' ^ 2 / r(sum)
     tempname b V
     * raw difference
-    quietly regress smd i.smd_grp [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
-    return scalar r1 = 100 * (_b[_cons] + _b[1.smd_grp])
+    quietly regress smd i.tw_g [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
+    return scalar r1 = 100 * (_b[_cons] + _b[1.tw_g])
     return scalar r0 = 100 * _b[_cons]
-    return scalar pp = 100 * _b[1.smd_grp]
-    return scalar se = 100 * _se[1.smd_grp]
-    return scalar p = 2 * ttail(e(df_r), abs(_b[1.smd_grp] / _se[1.smd_grp]))
-    quietly nlcom (rel: 100 * _b[1.smd_grp] / _b[_cons])
+    return scalar pp = 100 * _b[1.tw_g]
+    return scalar se = 100 * _se[1.tw_g]
+    return scalar p = 2 * ttail(e(df_r), abs(_b[1.tw_g] / _se[1.tw_g]))
+    quietly nlcom (rel: 100 * _b[1.tw_g] / _b[_cons])
     matrix `b' = r(b)
     matrix `V' = r(V)
     return scalar rel = `b'[1, 1]
@@ -326,14 +336,14 @@ program define twin_gap, rclass
         local cx "`cx' tc_`j'"
     }
     foreach c of local cx {
-        quietly summarize `c' [aw=`mw'] if `mw' > 0 & !missing(`mw') & smd_grp == 1
+        quietly summarize `c' [aw=`mw'] if `mw' > 0 & !missing(`mw') & tw_g == 1
         quietly replace `c' = `c' - r(mean)
     }
-    quietly regress smd i.smd_grp `cx' [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
-    return scalar app = 100 * _b[1.smd_grp]
-    return scalar ase = 100 * _se[1.smd_grp]
-    return scalar ap = 2 * ttail(e(df_r), abs(_b[1.smd_grp] / _se[1.smd_grp]))
-    quietly nlcom (rel: 100 * _b[1.smd_grp] / _b[_cons])
+    quietly regress smd i.tw_g `cx' [pw=`mw'] if `mw' > 0 & !missing(`mw'), vce(cluster hh_cl)
+    return scalar app = 100 * _b[1.tw_g]
+    return scalar ase = 100 * _se[1.tw_g]
+    return scalar ap = 2 * ttail(e(df_r), abs(_b[1.tw_g] / _se[1.tw_g]))
+    quietly nlcom (rel: 100 * _b[1.tw_g] / _b[_cons])
     matrix `b' = r(b)
     matrix `V' = r(V)
     return scalar arel = `b'[1, 1]
@@ -346,28 +356,28 @@ end
 capture program drop twin_logit
 program define twin_logit, rclass
     args ctrl target
-    quietly svy, subpop(s_tw): logit smd i.smd_grp `ctrl'
+    quietly svy, subpop(tw_s): logit smd i.tw_g `ctrl'
     capture drop tw_es
     quietly gen byte tw_es = e(sample)
-    quietly count if s_tw == 1 & tw_es == 1 & smd_grp == 1
+    quietly count if tw_s == 1 & tw_es == 1 & tw_g == 1
     return scalar n1 = r(N)
-    quietly count if s_tw == 1 & tw_es == 1 & smd_grp == 0
+    quietly count if tw_s == 1 & tw_es == 1 & tw_g == 0
     return scalar n0 = r(N)
     if "`target'" == "all" {
-        quietly margins smd_grp, subpop(s_tw if tw_es == 1) vce(unconditional) post
+        quietly margins tw_g, subpop(tw_s if tw_es == 1) vce(unconditional) post
     }
     else {
-        quietly margins smd_grp, subpop(s_tw if tw_es == 1 & smd_grp == 1) vce(unconditional) post
+        quietly margins tw_g, subpop(tw_s if tw_es == 1 & tw_g == 1) vce(unconditional) post
     }
-    return scalar r1 = 100 * _b[1.smd_grp]
-    return scalar r0 = 100 * _b[0bn.smd_grp]
-    quietly lincom 100 * _b[1.smd_grp] - 100 * _b[0bn.smd_grp]
+    return scalar r1 = 100 * _b[1.tw_g]
+    return scalar r0 = 100 * _b[0bn.tw_g]
+    quietly lincom 100 * _b[1.tw_g] - 100 * _b[0bn.tw_g]
     local pp = r(estimate)
     local se = r(se)
     return scalar app = `pp'
     return scalar ase = `se'
     return scalar ap = 2 * normal(-abs(`pp' / `se'))
-    quietly nlcom (rel: 100 * (_b[1.smd_grp] / _b[0bn.smd_grp] - 1))
+    quietly nlcom (rel: 100 * (_b[1.tw_g] / _b[0bn.tw_g] - 1))
     tempname b V
     matrix `b' = r(b)
     matrix `V' = r(V)
@@ -397,11 +407,128 @@ program define twin_bal
     post twin_bal (`s') ("`lab'") (`m1') (`m0') (`m_mw_t1') (`m_mw_t3') (`m_mw_eb') ((`m1' - `m0') / `sd') (`d_mw_t1') (`d_mw_t3') (`d_mw_eb')
 end
 
+* C6. Define the comparison: tw_g = 1 target group, 0 = pool of twins; tw_s = sample of the comparison
+*     Usage: twin_def "<condition target group>" "<condition pool>"
+capture program drop twin_def
+program define twin_def
+    args c1 c0
+    capture drop tw_g
+    capture drop tw_s
+    quietly gen byte tw_g = .
+    quietly replace tw_g = 0 if s_tw == 1 & (`c0')
+    quietly replace tw_g = 1 if s_tw == 1 & (`c1')
+    quietly gen byte tw_s = !missing(tw_g)
+end
+
+* C7. One comparison of the extensions (D2, D3): logit (ATT), one twin, entropy balancing; posts three lines to twin_ext
+*     Usage: twin_cmp "<id>" "<label>" <set> "<exact>" "<categorical>" "<continuous>" "<scales>" "<logit controls>"
+capture program drop twin_post
+program define twin_post
+    args rc id lab s method nall r1 app ase ap arel arel_se n1 n0 ess
+    if `rc' != 0 {
+        di as error "`id', set `s', `method': not estimated (error `rc')"
+        post twin_ext ("`id'") ("`lab'") (`s') ("`method'") (`nall') (.) (.) (.) (.) (.) (.) (.) (.) (.)
+    }
+    else {
+        post twin_ext ("`id'") ("`lab'") (`s') ("`method'") (`nall') (`n1') (`n0') (`ess') (`r1') (`app') (`ase') (`ap') (`arel') (`arel_se')
+    }
+end
+
+capture program drop twin_cmp
+program define twin_cmp
+    args id lab s ex cat con sca ctrl
+    quietly count if tw_s == 1 & tw_g == 1
+    local nall = r(N)
+    quietly count if tw_s == 1 & tw_g == 0
+    di as text "`id', set `s': `lab' (target group `nall', pool " r(N) ")"
+
+    * logit, evaluated for the target group
+    capture noisily twin_logit "`ctrl'" iwp
+    local rc = _rc
+    foreach x in r1 app ase ap arel arel_se n1 n0 {
+        local v_`x' = r(`x')
+    }
+    twin_post `rc' "`id'" "`lab'" `s' "logit" `nall' `v_r1' `v_app' `v_ase' `v_ap' `v_arel' `v_arel_se' `v_n1' `v_n0' .
+
+    * one twin
+    capture drop tw_cell
+    capture drop mw_c
+    capture drop tw_nuse
+    capture drop tq_*
+    quietly egen long tw_cell = group(`ex') if tw_s == 1
+    quietly gen double mw_c = .
+    quietly gen double tw_nuse = .
+    local qv "tq_n tq_dist tq_mis"
+    foreach v of local cat {
+        local qv "`qv' tq_s_`v'"
+    }
+    foreach v of local con {
+        local qv "`qv' tq_d_`v'"
+    }
+    foreach v of local qv {
+        quietly gen double `v' = .
+    }
+    mata: twin_match("tw_g", "dwt", "hh_cl", "tw_cell", "`cat'", "`con'", "`sca'", 1, "tw_s", "mw_c", "tw_nuse", "`qv'")
+    capture noisily twin_gap mw_c "`ex' `cat'" "`con'"
+    local rc = _rc
+    foreach x in r1 app ase ap arel arel_se n1 n0 ess {
+        local v_`x' = r(`x')
+    }
+    twin_post `rc' "`id'" "`lab'" `s' "twin1" `nall' `v_r1' `v_app' `v_ase' `v_ap' `v_arel' `v_arel_se' `v_n1' `v_n0' `v_ess'
+
+    * entropy balancing (categories that occur in only one group are dropped first, as in Part D)
+    capture drop s_eb
+    quietly gen byte s_eb = tw_s
+    foreach v in `ex' `cat' {
+        quietly levelsof `v' if tw_s == 1, local(lv)
+        foreach l of local lv {
+            quietly count if s_eb == 1 & `v' == `l' & tw_g == 1
+            local c1 = r(N)
+            quietly count if s_eb == 1 & `v' == `l' & tw_g == 0
+            local c0 = r(N)
+            if (`c1' == 0 | `c0' == 0) & `c1' + `c0' > 0 {
+                di as text "  Entropy balancing: `v' = `l' only in one group (target `c1', pool `c0'), dropped"
+                quietly replace s_eb = 0 if `v' == `l'
+            }
+        }
+    }
+    capture drop _e_*
+    local xv ""
+    foreach v in `ex' `cat' {
+        quietly levelsof `v' if s_eb == 1, local(lv)
+        local first = 1
+        foreach l of local lv {
+            if `first' == 0 {
+                quietly gen byte _e_`v'_`l' = (`v' == `l')
+                local xv "`xv' _e_`v'_`l'"
+            }
+            local first = 0
+        }
+    }
+    local xv "`xv' `con'"
+    quietly replace mw_c = .
+    mata: twin_eb("tw_g", "dwt", "`xv'", "s_eb", "mw_c")
+    local m "eb"
+    if scalar(tw_ok) != 1 {
+        local m "eb_noconv"
+        di as error "  Entropy balancing did not converge - do not use this row (largest remaining imbalance " %9.2e scalar(tw_mg) ")"
+    }
+    capture noisily twin_gap mw_c "`ex' `cat'" "`con'"
+    local rc = _rc
+    foreach x in r1 app ase ap arel arel_se n1 n0 ess {
+        local v_`x' = r(`x')
+    }
+    twin_post `rc' "`id'" "`lab'" `s' "`m'" `nall' `v_r1' `v_app' `v_ase' `v_ap' `v_arel' `v_arel_se' `v_n1' `v_n0' `v_ess'
+end
+
 *******************************************************************************************************************************************************************************************
 *** PART D: Matching and results, set by set
 *******************************************************************************************************************************************************************************************
 
-tempfile f_res f_qual f_bal
+* Main comparison: all IWP Employees vs. all NEP
+twin_def "smd_grp == 1" "smd_grp == 0"
+
+tempfile f_res f_qual f_bal f_mon f_ext
 postfile twin_res byte set str40 label str10 method double(n_iwp n_nep ess s_iwp s_nep pp pp_se p rel rel_se pp_adj pp_adj_se p_adj rel_adj rel_adj_se) using `f_res', replace
 postfile twin_qual byte set str10 method str40 measure double value using `f_qual', replace
 postfile twin_bal byte set str40 variable double(m_iwp m_nep m_twin1 m_twin3 m_eb d_before d_twin1 d_twin3 d_eb) using `f_bal', replace
@@ -527,6 +654,106 @@ postclose twin_qual
 postclose twin_bal
 
 *******************************************************************************************************************************************************************************************
+*** PART D2: Months worked in the income reference year
+*** NEP: months in any status (months_worked, < 7); IWP Employees: months as employee (months_emp, >= 7), as in script 1.2
+*******************************************************************************************************************************************************************************************
+
+capture drop mon_grp
+gen byte mon_grp = .
+replace mon_grp = 0 if s_tw == 1 & smd_grp == 0 & months_worked == 0
+replace mon_grp = 1 if s_tw == 1 & smd_grp == 0 & months_worked > 0 & months_worked < 7
+replace mon_grp = 2 if s_tw == 1 & smd_grp == 1 & months_emp >= 7 & months_emp < 12
+replace mon_grp = 3 if s_tw == 1 & smd_grp == 1 & months_emp >= 12 & !missing(months_emp)
+capture label drop monlbl
+label define monlbl 0 "NEP 0 months" 1 "NEP 1-6 months" 2 "IWP 7-11 months" 3 "IWP 12 months"
+label values mon_grp monlbl
+label variable mon_grp "Months worked in the income reference year"
+
+di _n as result "--- D2a: Distribution (unweighted) ---"
+tab mon_grp smd_grp if s_tw == 1, missing
+tab months_emp if s_tw == 1 & smd_grp == 1
+di _n as result "--- D2b: SMSD rate by months worked (weighted, no controls) ---"
+tabstat smd [aw=dwt] if s_tw == 1, by(mon_grp) statistics(mean n) format(%9.3f)
+di _n as result "--- D2c: Economic status at the interview by months worked in the previous year (column %) ---"
+svy, subpop(s_tw): tabulate act_status mon_grp, column percent format(%5.1f)
+
+* D2d. Logit with four groups: gap to the NEP with 0 months, and 12 vs. 7-11 months (predicted shares, all controls of the set)
+postfile twin_mon byte set str32 comparison double(n rate pp pp_se p rel rel_se) using `f_mon', replace
+foreach s in 1 2 {
+    quietly svy, subpop(s_tw): logit smd ib0.mon_grp ${LOG`s'}
+    capture drop tw_es
+    quietly gen byte tw_es = e(sample)
+    forvalues g = 0/3 {
+        quietly count if s_tw == 1 & tw_es == 1 & mon_grp == `g'
+        local n`g' = r(N)
+    }
+    quietly margins mon_grp, subpop(s_tw if tw_es == 1) vce(unconditional) post
+    local cn : colnames e(b)
+    forvalues g = 0/3 {
+        local w = `g' + 1
+        local c`g' : word `w' of `cn'
+        local r`g' = 100 * _b[`c`g'']
+    }
+    post twin_mon (`s') ("NEP 0 months (reference)") (`n0') (`r0') (.) (.) (.) (.) (.)
+    local t1 "NEP 1-6 vs. NEP 0"
+    local t2 "IWP 7-11 vs. NEP 0"
+    local t3 "IWP 12 vs. NEP 0"
+    forvalues g = 1/3 {
+        quietly nlcom (pp: 100 * (_b[`c`g''] - _b[`c0'])) (rel: 100 * (_b[`c`g''] / _b[`c0'] - 1))
+        matrix TB = r(b)
+        matrix TV = r(V)
+        post twin_mon (`s') ("`t`g''") (`n`g'') (`r`g'') (TB[1, 1]) (sqrt(TV[1, 1])) (2 * normal(-abs(TB[1, 1] / sqrt(TV[1, 1])))) (TB[1, 2]) (sqrt(TV[2, 2]))
+    }
+    quietly nlcom (pp: 100 * (_b[`c3'] - _b[`c2'])) (rel: 100 * (_b[`c3'] / _b[`c2'] - 1))
+    matrix TB = r(b)
+    matrix TV = r(V)
+    post twin_mon (`s') ("IWP 12 vs. IWP 7-11") (`n3') (`r3') (TB[1, 1]) (sqrt(TV[1, 1])) (2 * normal(-abs(TB[1, 1] / sqrt(TV[1, 1])))) (TB[1, 2]) (sqrt(TV[2, 2]))
+    quietly nlcom (pp: 100 * (_b[`c2'] - _b[`c1'])) (rel: 100 * (_b[`c2'] / _b[`c1'] - 1))
+    matrix TB = r(b)
+    matrix TV = r(V)
+    post twin_mon (`s') ("IWP 7-11 vs. NEP 1-6") (`n2') (`r2') (TB[1, 1]) (sqrt(TV[1, 1])) (2 * normal(-abs(TB[1, 1] / sqrt(TV[1, 1])))) (TB[1, 2]) (sqrt(TV[2, 2]))
+}
+postclose twin_mon
+
+* D2e. Matching by months worked: target group = first group, twins from the second group
+postfile twin_ext str6 id str40 label byte set str10 method double(n_target n_used n_twins ess s_target pp pp_se p rel rel_se) using `f_ext', replace
+di _n as result "=== D2e: Matching by months worked ==="
+foreach s in 1 2 {
+    twin_def "mon_grp == 2" "inlist(mon_grp, 0, 1)"
+    twin_cmp "M1" "IWP 7-11 months vs. NEP" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+    twin_def "mon_grp == 3" "inlist(mon_grp, 0, 1)"
+    twin_cmp "M2" "IWP 12 months vs. NEP" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+    twin_def "inlist(mon_grp, 2, 3)" "mon_grp == 0"
+    twin_cmp "M3" "IWP vs. NEP with 0 months" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+    twin_def "inlist(mon_grp, 2, 3)" "mon_grp == 1"
+    twin_cmp "M4" "IWP vs. NEP with 1-6 months" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+    twin_def "mon_grp == 2" "mon_grp == 3"
+    twin_cmp "M5" "IWP 7-11 vs. IWP 12 months" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+}
+
+*******************************************************************************************************************************************************************************************
+*** PART D3: Years in paid work (PL200), only persons with a valid value
+*** Y0 = variables of the set without years, Y1 = + years (grouped and in years; 5 years count as much as one characteristic that
+*** differs). Same persons in Y0 and Y1, so the difference between both rows is due to the years and not to the sample.
+*******************************************************************************************************************************************************************************************
+
+di _n as result "--- D3a: PL200 valid by group and economic status of those without a value (unweighted) ---"
+capture drop yr_valid
+gen byte yr_valid = !missing(PL200) if s_tw == 1
+tab smd_grp yr_valid if s_tw == 1, row
+tab act_status yr_valid if s_tw == 1 & smd_grp == 0
+di _n as result "--- D3b: Years in paid work by group (weighted, valid values) ---"
+tabstat PL200 [aw=dwt] if s_tw == 1 & yr_valid == 1, by(smd_grp) statistics(mean p25 p50 p75 n) format(%9.1f)
+
+di _n as result "=== D3c: Matching with years in paid work ==="
+twin_def "smd_grp == 1 & yr_valid == 1" "smd_grp == 0 & yr_valid == 1"
+foreach s in 1 2 {
+    twin_cmp "Y0" "valid PL200, without years" `s' "${EX`s'}" "${CAT`s'}" "${CON`s'}" "${SCA`s'}" "${LOG`s'}"
+    twin_cmp "Y1" "valid PL200, + years in paid work" `s' "${EX`s'}" "${CAT`s'} exper" "${CON`s'} PL200" "${SCA`s'} 5" "${LOG`s'} i.exper c.PL200"
+}
+postclose twin_ext
+
+*******************************************************************************************************************************************************************************************
 *** PART E: Output
 *******************************************************************************************************************************************************************************************
 
@@ -571,5 +798,24 @@ use `f_qual', clear
 export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Twin_quality", replace) firstrow(variables)
 use `f_bal', clear
 export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Twin_balance", replace) firstrow(variables)
+
+* E5. Extensions: months worked (D2) and years in paid work (D3)
+use `f_mon', clear
+format n %6.0f
+format rate pp pp_se %6.2f
+format rel rel_se %6.1f
+format p %6.4f
+di _n as result "=== E5a: SMSD by months worked, logit with four groups (rate = predicted share of the first group named) ==="
+list set comparison n rate pp pp_se p rel rel_se, noobs sepby(set) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Twin_months", replace) firstrow(variables)
+use `f_ext', clear
+format n_target n_used n_twins ess %6.0f
+format s_target pp pp_se %6.2f
+format rel rel_se %6.1f
+format p %6.4f
+sort id set, stable
+di _n as result "=== E5b: Matching by months worked (M1-M5) and with years in paid work (Y0, Y1); gaps adjusted, pp and % ==="
+list id label set method n_target n_used n_twins ess s_target pp pp_se p rel rel_se, noobs sepby(id set) abbreviate(10)
+export excel using "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/1. Oxford/EU-SILC/05_Deprivation_Results.xlsx", sheet("Twin_ext", replace) firstrow(variables)
 
 log close
